@@ -4,13 +4,14 @@ import type { ErrorCode, ErrorMessage, JoinedMessage, MetaUpdatedMessage, SayBro
 import { parseClientMessage } from '../types.js'
 import { User } from '../user/User.js'
 import type WebSocket from 'ws'
+import type { RoomPush } from '../push/RoomPush.js'
 
 export class WsHandler {
   private readonly user: User
   private readonly roomManager: RoomManager
   private authorId?: string
 
-  constructor(ws: WebSocket) {
+  constructor(ws: WebSocket, private readonly push: RoomPush) {
     this.user = new User(ws)
     this.roomManager = RoomManager.getInstance()
 
@@ -42,6 +43,14 @@ export class WsHandler {
           else this.sendError('NOT_IN_ROOM', 'Must join a room before clearing messages.')
           break
         }
+        case 'set-notifications':
+          if (this.user.roomName && this.authorId) {
+            this.push.set(this.user.roomName, this.authorId, msg.subscription)
+            this.user.send({ type: 'notifications-updated', enabled: msg.subscription !== null })
+          } else {
+            this.sendError('NOT_IN_ROOM', 'Join a room from this browser before changing notifications.')
+          }
+          break
       }
     } catch (error) {
       console.error('Could not update room state', error)
@@ -105,6 +114,10 @@ export class WsHandler {
       authorId: this.authorId,
       members: room.getMemberList(),
       history: room.getHistory(),
+      notifications: this.authorId ? {
+        enabled: this.push.isEnabled(room.name, this.authorId),
+        publicKey: this.push.publicKey,
+      } : undefined,
     }
     this.user.send(joinedMsg)
 
@@ -139,6 +152,10 @@ export class WsHandler {
     const { type, ...entry } = sayMsg
     room.pushHistory(entry)
     room.broadcastAll(sayMsg)
+    if (typeof payload === 'string' || (payload && typeof payload === 'object' &&
+        'type' in payload && payload.type === 'chat' && 'text' in payload && typeof payload.text === 'string')) {
+      this.push.notify(room.name, this.authorId)
+    }
   }
 
   private handleSetMeta(meta: Record<string, unknown>): void {

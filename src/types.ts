@@ -1,3 +1,6 @@
+import type { PushSubscription } from 'web-push'
+import { isPushEndpoint } from './push/RoomPush.js'
+
 // ============================================================
 // Shared types
 // ============================================================
@@ -47,7 +50,9 @@ export interface SetMetaMessage {
   meta: Record<string, unknown>
 }
 
-export type ClientMessage = JoinMessage | SayMessage | SetMetaMessage | { type: 'clear-history' }
+export type ClientMessage = JoinMessage | SayMessage | SetMetaMessage
+  | { type: 'clear-history' }
+  | { type: 'set-notifications'; subscription: PushSubscription | null }
 
 // ============================================================
 // Server → Client messages
@@ -60,6 +65,7 @@ export interface JoinedMessage {
   authorId?: string
   members: UserInfo[]
   history: HistoryEntry[]
+  notifications?: { enabled: boolean; publicKey: string }
 }
 
 export interface UserJoinedMessage {
@@ -113,6 +119,7 @@ export type ServerMessage =
   | ErrorMessage
   | { type: 'history-cleared' }
   | { type: 'history-expired'; before: number }
+  | { type: 'notifications-updated'; enabled: boolean }
 
 // ============================================================
 // Type guards
@@ -157,6 +164,17 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   }
 
   if (type === 'clear-history') return { type }
+
+  if (type === 'set-notifications') {
+    const { subscription } = parsed
+    if (subscription === null) return { type, subscription }
+    if (!isObject(subscription) || typeof subscription.endpoint !== 'string' ||
+        !isPushEndpoint(subscription.endpoint) || !isObject(subscription.keys)) return null
+    const { p256dh, auth } = subscription.keys
+    if (typeof p256dh !== 'string' || !/^[\w-]{87}$/.test(p256dh) ||
+        typeof auth !== 'string' || !/^[\w-]{22}$/.test(auth)) return null
+    return { type, subscription: { endpoint: subscription.endpoint, keys: { p256dh, auth } } }
+  }
 
   return null
 }

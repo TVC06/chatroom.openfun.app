@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <link rel="manifest" href="/manifest.webmanifest">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Chatroom</title>
@@ -193,6 +194,8 @@
       border-color: var(--text-muted);
       color: var(--text);
     }
+
+    #notifications-btn[hidden] { display: none; }
 
     .btn-danger {
       background: transparent;
@@ -447,6 +450,7 @@
     </div>
     <div class="header-actions">
       <button class="btn btn-ghost" id="copy-btn" title="Copy WebSocket URL">Copy WS URL</button>
+      <button class="btn btn-ghost" id="notifications-btn" aria-pressed="false" hidden>Notifications</button>
       <button class="btn btn-ghost" id="clear-btn">Clear chat</button>
       <button class="btn btn-danger" id="leave-btn">Leave</button>
     </div>
@@ -477,6 +481,12 @@
   let reconnectTimer
   let retryDelay = 1000
   let joined = false
+  let roomNotifications
+  let notificationsPending = false
+  const supportsPush = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window
+  const pushWorker = supportsPush
+    ? navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).catch(() => null)
+    : null
   const profileKey = 'chatroom.profile'
   const profile = loadProfile()
 
@@ -498,6 +508,7 @@
   const leaveBtn    = document.getElementById('leave-btn')
   const copyBtn     = document.getElementById('copy-btn')
   const clearBtn    = document.getElementById('clear-btn')
+  const notificationsBtn = document.getElementById('notifications-btn')
   const recentRooms = document.getElementById('recent-rooms')
   const recentGroup = document.getElementById('recent-rooms-group')
 
@@ -530,6 +541,13 @@
     recentRooms.replaceChildren(new Option('Choose a room', ''))
     for (const room of profile.rooms) recentRooms.add(new Option(`#${room}`, room))
     recentGroup.hidden = !profile.rooms.length
+  }
+
+  function renderNotifications() {
+    notificationsBtn.hidden = !supportsPush || !roomNotifications
+    notificationsBtn.disabled = !joined || notificationsPending
+    notificationsBtn.textContent = roomNotifications?.enabled ? 'Notifications on' : 'Notifications off'
+    notificationsBtn.setAttribute('aria-pressed', String(Boolean(roomNotifications?.enabled)))
   }
 
   // ── Helpers ────────────────────────────────────────────────
@@ -684,6 +702,8 @@
       if (ws !== socket) return
       ws = null
       joined = false
+      notificationsPending = false
+      renderNotifications()
       if (!myRoom) {
         showError('Could not connect to the server. Please try again.')
         joinBtn.disabled = false
@@ -702,6 +722,11 @@
         myUserId = msg.userId
         myAuthorId = msg.authorId
         myRoom   = msg.room
+        const roomUrl = new URL(location.href)
+        roomUrl.searchParams.set('room', msg.room)
+        history.replaceState(null, '', roomUrl)
+        roomNotifications = msg.notifications
+        renderNotifications()
         messages.replaceChildren()
         sendBtn.disabled = msgInput.disabled = clearBtn.disabled = false
 
@@ -755,6 +780,12 @@
         }
         break
 
+      case 'notifications-updated':
+        roomNotifications.enabled = msg.enabled
+        notificationsPending = false
+        renderNotifications()
+        break
+
       case 'meta-updated': {
         if (members[msg.userId]) {
           members[msg.userId].username = msg.username
@@ -765,6 +796,8 @@
       }
 
       case 'error': {
+        notificationsPending = false
+        renderNotifications()
         if (!joined) {
           leaveRoom()
           showError(msg.message)
@@ -809,6 +842,9 @@
     const socket = ws
     ws = null
     joined = false
+    roomNotifications = undefined
+    notificationsPending = false
+    renderNotifications()
     retryDelay = 1000
     socket?.close()
     switchToJoin()
@@ -830,6 +866,8 @@
   })
 
   inpUser.value = profile.username || ''
+  const requestedRoom = new URLSearchParams(location.search).get('room')
+  if (requestedRoom && /^[a-z0-9-]{1,64}$/.test(requestedRoom)) inpRoom.value = requestedRoom
   renderRecentRooms()
   recentRooms.addEventListener('change', () => {
     inpRoom.value = recentRooms.value
@@ -842,6 +880,41 @@
     if (joined && ws?.readyState === WebSocket.OPEN &&
         confirm('Clear the chat history for everyone in this room?')) {
       if (joined && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'clear-history' }))
+    }
+  })
+
+  notificationsBtn.addEventListener('click', async () => {
+    const socket = ws
+    const settings = roomNotifications
+    if (!joined || socket?.readyState !== WebSocket.OPEN || !settings || notificationsPending) return
+    notificationsPending = true
+    renderNotifications()
+    try {
+      let subscription = null
+      if (!settings.enabled) {
+        const permission = Notification.permission === 'granted'
+          ? 'granted' : await Notification.requestPermission()
+        if (permission !== 'granted') throw new Error('Allow notifications for this site in your browser to continue.')
+        const registration = await pushWorker
+        if (!registration) throw new Error('Could not start browser notifications.')
+        const key = Uint8Array.from(atob(settings.publicKey.replace(/-/g, '+').replace(/_/g, '/')), (byte) => byte.charCodeAt(0))
+        const current = await registration.pushManager.getSubscription()
+        const currentKey = current?.options?.applicationServerKey
+        const sameKey = currentKey && new Uint8Array(currentKey).length === key.length &&
+          new Uint8Array(currentKey).every((byte, index) => byte === key[index])
+        if (current && !sameKey) await current.unsubscribe()
+        subscription = sameKey ? current : await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: key,
+        })
+      }
+      if (socket !== ws || !joined || socket.readyState !== WebSocket.OPEN) return
+      socket.send(JSON.stringify({ type: 'set-notifications', subscription }))
+    } catch (error) {
+      if (socket !== ws) return
+      notificationsPending = false
+      renderNotifications()
+      appendSysMsg(error.message || 'Could not change notifications.')
     }
   })
 

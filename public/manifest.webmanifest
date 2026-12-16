@@ -1,0 +1,6 @@
+{
+  "name": "Chatroom",
+  "short_name": "Chatroom",
+  "start_url": "/",
+  "display": "standalone"
+}
