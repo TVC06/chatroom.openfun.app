@@ -37,7 +37,7 @@
     }
 
     /* ── JOIN SCREEN ── */
-    #join-screen {
+    #join-screen, #auth-screen {
       width: 100%;
       max-width: 420px;
       padding: 24px;
@@ -195,7 +195,29 @@
       color: var(--text);
     }
 
-    #notifications-btn[hidden] { display: none; }
+    [hidden] { display: none !important; }
+
+    .entry-actions, #recent-rooms {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    dialog {
+      margin: auto;
+      width: min(390px, calc(100% - 32px));
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+
+    dialog::backdrop { background: rgb(0 0 0 / 60%); }
+    dialog h2, dialog label { margin-bottom: 12px; }
+    dialog label { display: flex; gap: 10px; align-items: center; }
+    dialog input[type="radio"] { width: auto; accent-color: var(--accent); }
 
     .btn-danger {
       background: transparent;
@@ -230,12 +252,16 @@
       display: flex;
       flex-direction: column;
       gap: 4px;
-      scroll-behavior: smooth;
+      position: relative;
     }
 
     #messages::-webkit-scrollbar { width: 5px; }
     #messages::-webkit-scrollbar-track { background: transparent; }
     #messages::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+    .message-group { display: flex; flex-direction: column; flex-shrink: 0; gap: 4px; }
+    #messages.has-earlier #recent-history { min-height: 100%; }
+    #earlier-btn { align-self: center; margin-bottom: 8px; }
 
     .msg {
       display: flex;
@@ -293,10 +319,28 @@
       display: flex;
       gap: 10px;
       flex-shrink: 0;
+      position: relative;
     }
+
+    #emoji-menu {
+      position: absolute;
+      left: 12px;
+      bottom: calc(100% + 6px);
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 4px;
+      padding: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      z-index: 1;
+    }
+
+    #emoji-menu button { padding: 4px 6px; font-size: 19px; }
 
     #msg-input {
       flex: 1;
+      min-width: 0;
       resize: none;
       height: 42px;
       max-height: 120px;
@@ -410,25 +454,45 @@
 </head>
 <body>
 
-<!-- JOIN SCREEN -->
-<div id="join-screen">
+<div id="auth-screen" hidden>
+  <div class="logo"><h1>chat<span>room</span></h1></div>
+  <form class="card" id="auth-form">
+    <div class="form-group">
+      <label for="account-name">Account name</label>
+      <input id="account-name" required minlength="2" maxlength="32" autocomplete="username">
+    </div>
+    <div class="form-group">
+      <label for="account-password">Password</label>
+      <input id="account-password" required minlength="12" maxlength="128" type="password" autocomplete="current-password">
+      <div class="hint">Use at least 12 characters.</div>
+    </div>
+    <div class="entry-actions">
+      <button class="btn btn-primary" type="submit" value="login">Sign in</button>
+      <button class="btn btn-ghost" type="submit" value="register">Create account</button>
+    </div>
+    <div class="error-msg" id="auth-error" role="alert"></div>
+  </form>
+</div>
+
+<div id="join-screen" hidden>
   <div class="logo">
     <h1>chat<span>room</span></h1>
     <p>Join a room and start chatting instantly</p>
   </div>
   <div class="card">
+    <div class="entry-actions form-group">
+      <span id="signed-in-name"></span>
+      <button class="btn btn-ghost settings-btn" type="button">Settings</button>
+      <button class="btn btn-ghost" id="logout-btn" type="button">Sign out</button>
+    </div>
     <div class="form-group">
       <label for="inp-room">Room name</label>
       <input id="inp-room" type="text" placeholder="e.g. general, my-project" autocomplete="off" />
       <div class="hint">Letters, numbers, hyphens only. Case-insensitive.</div>
     </div>
     <div class="form-group" id="recent-rooms-group" hidden>
-      <label for="recent-rooms">Recent rooms</label>
-      <select id="recent-rooms"></select>
-    </div>
-    <div class="form-group">
-      <label for="inp-user">Your name</label>
-      <input id="inp-user" type="text" placeholder="e.g. Alice" autocomplete="off" />
+      <label id="recent-rooms-label">Recent rooms</label>
+      <div id="recent-rooms" role="group" aria-labelledby="recent-rooms-label"></div>
     </div>
     <div class="form-group">
       <label for="inp-pass">Password <span style="color:var(--text-muted);font-weight:400">(optional)</span></label>
@@ -451,6 +515,7 @@
     <div class="header-actions">
       <button class="btn btn-ghost" id="copy-btn" title="Copy WebSocket URL">Copy WS URL</button>
       <button class="btn btn-ghost" id="notifications-btn" aria-pressed="false" hidden>Notifications</button>
+      <button class="btn btn-ghost settings-btn" type="button">Settings</button>
       <button class="btn btn-ghost" id="clear-btn">Clear chat</button>
       <button class="btn btn-danger" id="leave-btn">Leave</button>
     </div>
@@ -458,8 +523,16 @@
 
   <div class="chat-body">
     <div class="messages-wrap">
-      <div id="messages"></div>
+      <div id="messages" aria-label="Chat messages" tabindex="0">
+        <div class="message-group" id="older-history"></div>
+        <div class="message-group" id="recent-history">
+          <button class="btn btn-ghost" id="earlier-btn" type="button" hidden>↑ Earlier messages</button>
+          <div class="message-group" id="chat-messages"></div>
+        </div>
+      </div>
       <div class="msg-input-wrap">
+        <button class="btn btn-ghost" id="emoji-btn" type="button" aria-label="Emoji" aria-expanded="false" aria-controls="emoji-menu">😊</button>
+        <div id="emoji-menu" role="group" aria-label="Choose an emoji" hidden></div>
         <textarea id="msg-input" placeholder="Type a message… (Enter to send, Shift+Enter for newline)" rows="1"></textarea>
         <button class="btn-send" id="send-btn" title="Send">↑</button>
       </div>
@@ -471,12 +544,23 @@
   </div>
 </div>
 
+<dialog id="settings-dialog" aria-labelledby="settings-title">
+  <h2 id="settings-title">Settings</h2>
+  <p class="hint form-group">When I return to a room</p>
+  <label><input type="radio" name="history-mode" value="all"> Show all available messages</label>
+  <label><input type="radio" name="history-mode" value="new"> Show new messages first. Scroll up for earlier messages.</label>
+  <form method="dialog"><button class="btn btn-ghost">Done</button></form>
+</dialog>
+
 <script>
   // ── State ──────────────────────────────────────────────────
   let ws = null
   let myUserId = null
   let myAuthorId = null
+  let legacyAuthorId = null
   let myRoom = null
+  let account = null
+  let preferences
   let members = {}
   let reconnectTimer
   let retryDelay = 1000
@@ -494,7 +578,6 @@
   const joinScreen  = document.getElementById('join-screen')
   const chatScreen  = document.getElementById('chat-screen')
   const inpRoom     = document.getElementById('inp-room')
-  const inpUser     = document.getElementById('inp-user')
   const inpPass     = document.getElementById('inp-pass')
   const joinBtn     = document.getElementById('join-btn')
   const joinError   = document.getElementById('join-error')
@@ -502,6 +585,10 @@
   const hdrTitle    = document.getElementById('hdr-title')
   const hdrMeta     = document.getElementById('hdr-meta')
   const messages    = document.getElementById('messages')
+  const olderHistory = document.getElementById('older-history')
+  const recentHistory = document.getElementById('recent-history')
+  const chatMessages = document.getElementById('chat-messages')
+  const earlierBtn = document.getElementById('earlier-btn')
   const msgInput    = document.getElementById('msg-input')
   const sendBtn     = document.getElementById('send-btn')
   const memberList  = document.getElementById('member-list')
@@ -511,6 +598,17 @@
   const notificationsBtn = document.getElementById('notifications-btn')
   const recentRooms = document.getElementById('recent-rooms')
   const recentGroup = document.getElementById('recent-rooms-group')
+  const authScreen = document.getElementById('auth-screen')
+  const authForm = document.getElementById('auth-form')
+  const authError = document.getElementById('auth-error')
+  const accountName = document.getElementById('account-name')
+  const accountPassword = document.getElementById('account-password')
+  const signedInName = document.getElementById('signed-in-name')
+  const logoutBtn = document.getElementById('logout-btn')
+  const settingsDialog = document.getElementById('settings-dialog')
+  const historyModes = settingsDialog.querySelectorAll('input[name="history-mode"]')
+  const emojiBtn = document.getElementById('emoji-btn')
+  const emojiMenu = document.getElementById('emoji-menu')
 
   function loadProfile() {
     try {
@@ -538,9 +636,58 @@
   }
 
   function renderRecentRooms() {
-    recentRooms.replaceChildren(new Option('Choose a room', ''))
-    for (const room of profile.rooms) recentRooms.add(new Option(`#${room}`, room))
-    recentGroup.hidden = !profile.rooms.length
+    recentRooms.replaceChildren()
+    for (const room of preferences?.rooms ?? []) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'btn btn-ghost'
+      button.textContent = `#${room}`
+      button.addEventListener('click', () => {
+        if (joinBtn.disabled) return
+        inpRoom.value = room
+        inpPass.value = ''
+        joinBtn.click()
+      })
+      recentRooms.appendChild(button)
+    }
+    recentGroup.hidden = !recentRooms.childElementCount
+  }
+
+  function loadPreferences(fallback) {
+    let saved
+    try { saved = JSON.parse(localStorage.getItem(`chatroom.account.${account.id}`)) }
+    catch { /* Browser storage is optional. */ }
+    return {
+      rooms: Array.isArray(saved?.rooms) ? saved.rooms.filter((room) => typeof room === 'string') :
+        (fallback?.rooms ?? (profile.username?.toLowerCase() === account.username.toLowerCase() ? profile.rooms : [])),
+      historyMode: saved?.historyMode ?? fallback?.historyMode ?? 'all',
+      seen: saved?.seen ?? fallback?.seen ?? {},
+    }
+  }
+
+  function savePreferences(update) {
+    preferences = loadPreferences(preferences)
+    update(preferences)
+    try { localStorage.setItem(`chatroom.account.${account.id}`, JSON.stringify(preferences)) }
+    catch { /* Preferences still work until the page closes. */ }
+  }
+
+  function setAccount(next) {
+    account = next
+    preferences = account ? loadPreferences() : undefined
+    inpPass.value = ''
+    if (settingsDialog.open) settingsDialog.close()
+    leaveRoom()
+    renderRecentRooms()
+    authScreen.hidden = Boolean(account)
+    signedInName.textContent = account?.username ?? ''
+    if (!account) accountName.focus()
+  }
+
+  async function getSession() {
+    const response = await fetch('/api/auth/session')
+    if (!response.ok) throw new Error('Could not check your session.')
+    return (await response.json()).account
   }
 
   function renderNotifications() {
@@ -634,12 +781,13 @@
     const el = document.createElement('div')
     el.className = 'sys-msg'
     el.textContent = text
-    messages.appendChild(el)
-    scrollBottom()
+    const stickToBottom = nearBottom()
+    chatMessages.appendChild(el)
+    if (stickToBottom) scrollBottom()
   }
 
-  function appendMsg({ userId, authorId, username, payload, timestamp: ts }) {
-    const isOwn = userId === myUserId || Boolean(authorId && authorId === myAuthorId)
+  function appendMsg({ userId, authorId, username, payload, timestamp: ts }, container = chatMessages) {
+    const isOwn = userId === myUserId || Boolean(authorId && (authorId === myAuthorId || authorId === legacyAuthorId))
     const text = typeof payload === 'string'
       ? payload
       : (payload?.text ?? JSON.stringify(payload))
@@ -658,12 +806,56 @@
 
     wrapper.appendChild(meta)
     wrapper.appendChild(bubble)
-    messages.appendChild(wrapper)
-    scrollBottom()
+    container.appendChild(wrapper)
+  }
+
+  function nearBottom() {
+    return messages.scrollHeight - messages.clientHeight - messages.scrollTop < 48
+  }
+
+  function refreshHistoryLayout() {
+    const hasEarlier = olderHistory.childElementCount > 0
+    messages.classList.toggle('has-earlier', hasEarlier)
+    earlierBtn.hidden = !hasEarlier
+  }
+
+  function resetHistory() {
+    olderHistory.replaceChildren()
+    chatMessages.replaceChildren()
+    refreshHistoryLayout()
+  }
+
+  function rememberLatest(entry) {
+    if (!entry || !myRoom) return
+    savePreferences((current) => {
+      const last = Object.hasOwn(current.seen, myRoom) ? current.seen[myRoom] : undefined
+      if (!last || entry.timestamp >= last.timestamp) {
+        current.seen[myRoom] = { id: entry.id, timestamp: entry.timestamp }
+      }
+    })
+  }
+
+  function showHistory(entries) {
+    const recentFirst = preferences.historyMode === 'new'
+    const seen = Object.hasOwn(preferences.seen, myRoom) ? preferences.seen[myRoom] : undefined
+    let firstNew = 0
+    if (recentFirst) {
+      const seenIndex = seen?.id ? entries.findIndex((entry) => entry.id === seen.id) : -1
+      firstNew = seenIndex >= 0 ? seenIndex + 1 : seen
+        ? entries.findIndex((entry) => entry.timestamp > seen.timestamp) : entries.length
+      if (firstNew < 0) firstNew = entries.length
+    }
+    entries.forEach((entry, index) => appendMsg(entry, index < firstNew ? olderHistory : chatMessages))
+    refreshHistoryLayout()
+    if (recentFirst && firstNew === entries.length) appendSysMsg('You’re caught up.')
+    else if (!entries.length) appendSysMsg('You joined the room. Say hi!')
+    if (recentFirst) messages.scrollTop = olderHistory.childElementCount ? recentHistory.offsetTop : 0
+    else scrollBottom()
+    rememberLatest(entries.at(-1))
   }
 
   // ── WebSocket ──────────────────────────────────────────────
-  function connect(room, username, password) {
+  function connect(room, password) {
     const socket = new WebSocket(wsUrl())
     ws = socket
     const joinTimeout = setTimeout(() => socket.close(), 15000)
@@ -673,7 +865,6 @@
       socket.send(JSON.stringify({
         type: 'join',
         room,
-        username,
         browserToken: browserToken(),
         ...(password ? { password } : {}),
       }))
@@ -687,31 +878,33 @@
         clearTimeout(joinTimeout)
         retryDelay = 1000
         joined = true
-        const latest = loadProfile()
-        profile.username = username
-        profile.token = latest.token || profile.token
-        profile.rooms = [...new Set([msg.room, ...latest.rooms, ...profile.rooms])]
-        saveProfile()
+        savePreferences((current) => { current.rooms = [...new Set([msg.room, ...current.rooms])] })
         renderRecentRooms()
       }
       handleMessage(msg)
     }
 
-    socket.onclose = () => {
+    socket.onclose = (event) => {
       clearTimeout(joinTimeout)
       if (ws !== socket) return
       ws = null
       joined = false
       notificationsPending = false
       renderNotifications()
+      if (event.code === 4001) { setAccount(null); return }
+      const currentAccount = account
+      if (event.code === 1006) void getSession().then((session) => {
+        if (!session && account === currentAccount) setAccount(null)
+      }).catch(() => {})
       if (!myRoom) {
         showError('Could not connect to the server. Please try again.')
         joinBtn.disabled = false
         return
       }
       hdrMeta.textContent = 'Disconnected. Reconnecting…'
-      sendBtn.disabled = msgInput.disabled = clearBtn.disabled = true
-      reconnectTimer = setTimeout(() => connect(room, username, password), retryDelay)
+      sendBtn.disabled = msgInput.disabled = clearBtn.disabled = emojiBtn.disabled = true
+      toggleEmoji(false)
+      reconnectTimer = setTimeout(() => connect(room, password), retryDelay)
       retryDelay = Math.min(retryDelay * 2, 30000)
     }
   }
@@ -721,14 +914,15 @@
       case 'joined': {
         myUserId = msg.userId
         myAuthorId = msg.authorId
+        legacyAuthorId = msg.legacyAuthorId
         myRoom   = msg.room
         const roomUrl = new URL(location.href)
         roomUrl.searchParams.set('room', msg.room)
         history.replaceState(null, '', roomUrl)
         roomNotifications = msg.notifications
         renderNotifications()
-        messages.replaceChildren()
-        sendBtn.disabled = msgInput.disabled = clearBtn.disabled = false
+        resetHistory()
+        sendBtn.disabled = msgInput.disabled = clearBtn.disabled = emojiBtn.disabled = false
 
         // Populate member map
         members = {}
@@ -740,13 +934,7 @@
 
         switchToChat()
 
-        // Replay history
-        if (msg.history.length > 0) {
-          appendSysMsg(`— ${msg.history.length} earlier message${msg.history.length !== 1 ? 's' : ''} —`)
-          for (const entry of msg.history) appendMsg(entry)
-        } else {
-          appendSysMsg('You joined the room. Say hi!')
-        }
+        showHistory(msg.history)
         break
       }
 
@@ -765,12 +953,15 @@
       }
 
       case 'say': {
+        const stickToBottom = nearBottom()
         appendMsg(msg)
+        rememberLatest(msg)
+        if (stickToBottom || msg.userId === myUserId) scrollBottom()
         break
       }
 
       case 'history-cleared':
-        messages.replaceChildren()
+        resetHistory()
         appendSysMsg('Chat history was cleared.')
         break
 
@@ -778,6 +969,7 @@
         for (const element of messages.querySelectorAll('[data-timestamp]')) {
           if (Number(element.dataset.timestamp) <= msg.before) element.remove()
         }
+        refreshHistoryLayout()
         break
 
       case 'notifications-updated':
@@ -801,6 +993,7 @@
         if (!joined) {
           leaveRoom()
           showError(msg.message)
+          if (msg.code === 'WRONG_PASSWORD') inpPass.focus()
         } else {
           appendSysMsg(`Error: ${msg.message}`)
         }
@@ -817,23 +1010,25 @@
 
   // ── UI transitions ─────────────────────────────────────────
   function switchToChat() {
-    joinScreen.style.display = 'none'
+    joinScreen.hidden = true
     chatScreen.style.display = 'flex'
     msgInput.focus()
   }
 
   function switchToJoin() {
     chatScreen.style.display = 'none'
-    joinScreen.style.display = 'block'
+    joinScreen.hidden = !account
     myUserId = null
     myAuthorId = null
+    legacyAuthorId = null
     myRoom   = null
     members  = {}
-    messages.innerHTML = ''
+    resetHistory()
     memberList.innerHTML = ''
     sendBtn.disabled = false
     msgInput.disabled = false
     msgInput.value = ''
+    toggleEmoji(false)
     joinBtn.disabled = false
   }
 
@@ -851,28 +1046,81 @@
   }
 
   // ── Event listeners ────────────────────────────────────────
+  authForm.addEventListener('submit', async (event) => {
+    event.preventDefault()
+    if (authForm.getAttribute('aria-busy') === 'true') return
+    authForm.setAttribute('aria-busy', 'true')
+    const buttons = authForm.querySelectorAll('button')
+    for (const button of buttons) button.disabled = true
+    authError.style.display = 'none'
+    try {
+      const action = event.submitter?.value === 'register' ? 'register' : 'login'
+      const response = await fetch(`/api/auth/${action}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: accountName.value, password: accountPassword.value }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error)
+      accountPassword.value = ''
+      setAccount(data.account)
+    } catch (error) {
+      authError.textContent = error.message || 'Could not sign in.'
+      authError.style.display = 'block'
+    } finally {
+      authForm.removeAttribute('aria-busy')
+      for (const button of buttons) button.disabled = false
+    }
+  })
+
+  logoutBtn.addEventListener('click', async () => {
+    logoutBtn.disabled = true
+    try {
+      const response = await fetch('/api/auth/logout', { method: 'POST' })
+      if (!response.ok) throw new Error('Could not sign out. Please try again.')
+      inpPass.value = ''
+      hideError()
+      setAccount(null)
+    } catch { showError('Could not sign out. Please try again.') }
+    finally { logoutBtn.disabled = false }
+  })
+
+  for (const settingsBtn of document.querySelectorAll('.settings-btn')) {
+    settingsBtn.addEventListener('click', () => {
+      for (const choice of historyModes) choice.checked = choice.value === preferences.historyMode
+      settingsDialog.showModal()
+    })
+  }
+  for (const choice of historyModes) {
+    choice.addEventListener('change', () => {
+      savePreferences((current) => { current.historyMode = choice.value })
+    })
+  }
+  earlierBtn.addEventListener('click', () => {
+    messages.scrollTop = Math.max(0, recentHistory.offsetTop - messages.clientHeight / 2)
+    messages.focus({ preventScroll: true })
+  })
+
   joinBtn.addEventListener('click', () => {
+    if (!account) return
     const room = inpRoom.value.trim().toLowerCase()
-    const username = inpUser.value.trim()
     const password = inpPass.value
 
     if (!room) { showError('Room name is required.'); return }
     if (!/^[a-z0-9-]+$/.test(room)) { showError('Room name may only contain letters, numbers, and hyphens.'); return }
-    if (!username) { showError('Your name is required.'); return }
 
     hideError()
     joinBtn.disabled = true
-    connect(room, username, password)
+    connect(room, password)
   })
 
-  inpUser.value = profile.username || ''
+  accountName.value = profile.username ?? ''
   const requestedRoom = new URLSearchParams(location.search).get('room')
   if (requestedRoom && /^[a-z0-9-]{1,64}$/.test(requestedRoom)) inpRoom.value = requestedRoom
-  renderRecentRooms()
-  recentRooms.addEventListener('change', () => {
-    inpRoom.value = recentRooms.value
-    inpPass.value = ''
-    inpPass.focus()
+  void getSession().then(setAccount).catch(() => {
+    setAccount(null)
+    authError.textContent = 'Could not connect to the server.'
+    authError.style.display = 'block'
   })
 
   leaveBtn.addEventListener('click', leaveRoom)
@@ -950,8 +1198,37 @@
     }
   })
 
+  function toggleEmoji(open) {
+    emojiMenu.hidden = !open
+    emojiBtn.setAttribute('aria-expanded', String(open))
+    if (open) emojiMenu.firstElementChild.focus()
+  }
+  for (const emoji of ['😀', '😂', '😊', '😍', '🥰', '😎', '🥹', '😭', '🙃', '😅', '🤔', '😮', '👍', '🙌', '👏', '🙏', '💪', '🤝', '❤️', '💜', '🔥', '🎉', '✨', '👀']) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'btn btn-ghost'
+    button.textContent = emoji
+    button.addEventListener('click', () => {
+      msgInput.setRangeText(emoji, msgInput.selectionStart, msgInput.selectionEnd, 'end')
+      msgInput.dispatchEvent(new Event('input'))
+      toggleEmoji(false)
+      msgInput.focus()
+    })
+    emojiMenu.appendChild(button)
+  }
+  emojiBtn.addEventListener('click', () => toggleEmoji(emojiMenu.hidden))
+  document.addEventListener('click', (event) => {
+    if (!emojiMenu.hidden && !emojiMenu.contains(event.target) && !emojiBtn.contains(event.target)) toggleEmoji(false)
+  })
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !emojiMenu.hidden) {
+      toggleEmoji(false)
+      emojiBtn.focus()
+    }
+  })
+
   // Enter in join form
-  for (const el of [inpRoom, inpUser, inpPass]) {
+  for (const el of [inpRoom, inpPass]) {
     el.addEventListener('keydown', e => { if (e.key === 'Enter') joinBtn.click() })
   }
 

@@ -12,6 +12,7 @@ export interface UserInfo {
 }
 
 export interface HistoryEntry {
+  id?: string
   userId: string
   authorId?: string
   username: string
@@ -34,7 +35,6 @@ export interface RoomInfo {
 export interface JoinMessage {
   type: 'join'
   room: string
-  username: string
   password?: string
   browserToken?: string
   meta?: Record<string, unknown>
@@ -63,6 +63,7 @@ export interface JoinedMessage {
   userId: string
   room: string
   authorId?: string
+  legacyAuthorId?: string
   members: UserInfo[]
   history: HistoryEntry[]
   notifications?: { enabled: boolean; publicKey: string }
@@ -101,7 +102,6 @@ export type ErrorCode =
   | 'NOT_IN_ROOM'
   | 'ALREADY_JOINED'
   | 'INVALID_MESSAGE'
-  | 'USERNAME_REQUIRED'
   | 'STORAGE_ERROR'
 
 export interface ErrorMessage {
@@ -141,11 +141,9 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   const { type } = parsed
   if (type === 'join') {
     if (typeof parsed.room !== 'string') return null
-    if (typeof parsed.username !== 'string') return null
     return {
       type: 'join',
       room: parsed.room,
-      username: parsed.username,
       password: typeof parsed.password === 'string' ? parsed.password : undefined,
       browserToken: typeof parsed.browserToken === 'string' && /^[a-f0-9]{64}$/.test(parsed.browserToken)
         ? parsed.browserToken : undefined,

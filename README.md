@@ -9,7 +9,9 @@ A lightweight, self-hosted WebSocket chatroom service designed to be shared acro
 - **Instant rooms** — any room name is created on demand and remembered across restarts
 - **User metadata** — attach arbitrary key-value data per user (avatar, color, position, …)
 - **Message history** — messages stay for seven days unless a room member clears the chat
-- **Browser chat** — reconnects while the tab stays open, remembers recent rooms and your name, and recognizes your earlier messages in the same browser
+- **Accounts** — sign in once to use the same name and recognize your own messages across devices
+- **Browser chat** — reconnects while the tab stays open, offers quick access to recent rooms and includes an emoji picker
+- **History preference** — show all available messages when returning, or start at new messages and scroll up for earlier ones
 - **Room notifications** — opt in from a room over HTTPS and receive a browser notification for new messages, even after leaving the room or closing the tab
 - **Optional room passwords** — set by the first person to create the room
 - **REST API** — list rooms and members over HTTP
@@ -55,7 +57,7 @@ docker compose up -d
 
 `PORT` controls both the host-side and container-side port, so setting `PORT=8080` in `.env` exposes the service on `host:8080`.
 
-Compose stores chat history, room settings, push subscriptions and the server's push keys in the `chat-data` volume. Keep that volume when rebuilding or replacing the container.
+Create an account on the chat's HTTPS page. The same account can be used on multiple devices. Compose stores accounts, sessions, chat history, room settings and push subscriptions in the `chat-data` volume.
 
 ## Local development
 
@@ -73,17 +75,16 @@ npm start          # run compiled output
 
 ## WebSocket endpoint
 
-Connect to `wss://chatroom.openfun.app/ws` (or `ws://localhost:3000/ws` locally).
+Sign in on the same origin first. The WebSocket handshake uses your session cookie and the server supplies the account name for room membership and messages.
 
 ### Join a room
 
 ```js
-const ws = new WebSocket('wss://chatroom.openfun.app/ws')
+const ws = new WebSocket('/ws')
 
 ws.onopen = () => ws.send(JSON.stringify({
   type: 'join',
   room: 'my-room',
-  username: 'alice',
   // password: 'secret',   // only if room is password-protected
   // meta: { color: '#f00', avatar: 'https://...' }
 }))

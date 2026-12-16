@@ -1,17 +1,19 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { RoomManager } from '../room/RoomManager.js'
 import type { ErrorCode, ErrorMessage, JoinedMessage, MetaUpdatedMessage, SayBroadcast, UserJoinedMessage, UserLeftMessage } from '../types.js'
 import { parseClientMessage } from '../types.js'
 import { User } from '../user/User.js'
 import type WebSocket from 'ws'
 import type { RoomPush } from '../push/RoomPush.js'
+import type { Account } from '../auth/AuthStore.js'
 
 export class WsHandler {
   private readonly user: User
   private readonly roomManager: RoomManager
   private authorId?: string
+  private browserAuthorId?: string
 
-  constructor(ws: WebSocket, private readonly push: RoomPush) {
+  constructor(ws: WebSocket, private readonly push: RoomPush, private readonly account: Account) {
     this.user = new User(ws)
     this.roomManager = RoomManager.getInstance()
 
@@ -29,7 +31,7 @@ export class WsHandler {
     try {
       switch (msg.type) {
         case 'join':
-          this.handleJoin(msg.room, msg.username, msg.password, msg.meta, msg.browserToken)
+          this.handleJoin(msg.room, msg.password, msg.meta, msg.browserToken)
           break
         case 'say':
           this.handleSay(msg.payload)
@@ -44,8 +46,8 @@ export class WsHandler {
           break
         }
         case 'set-notifications':
-          if (this.user.roomName && this.authorId) {
-            this.push.set(this.user.roomName, this.authorId, msg.subscription)
+          if (this.user.roomName && this.browserAuthorId) {
+            this.push.set(this.user.roomName, this.browserAuthorId, msg.subscription)
             this.user.send({ type: 'notifications-updated', enabled: msg.subscription !== null })
           } else {
             this.sendError('NOT_IN_ROOM', 'Join a room from this browser before changing notifications.')
@@ -77,18 +79,12 @@ export class WsHandler {
 
   private handleJoin(
     roomName: string,
-    username: string,
     password: string | undefined,
     initialMeta: Record<string, unknown> | undefined,
     browserToken: string | undefined,
   ): void {
     if (this.user.roomName !== null) {
       this.sendError('ALREADY_JOINED', 'Already joined a room. Open a new connection to join a different room.')
-      return
-    }
-
-    if (!username || username.trim() === '') {
-      this.sendError('USERNAME_REQUIRED', 'username is required and must be a non-empty string.')
       return
     }
 
@@ -99,10 +95,11 @@ export class WsHandler {
     }
 
     const room = result.room
-    this.authorId = browserToken
+    this.authorId = createHash('sha256').update(`${room.name}:account:${this.account.id}`).digest('hex')
+    this.browserAuthorId = browserToken
       ? createHash('sha256').update(`${room.name}:${browserToken}`).digest('hex')
       : undefined
-    this.user.username = username.trim()
+    this.user.username = this.account.username
     this.user.meta = initialMeta ?? {}
     room.addMember(this.user)
 
@@ -112,10 +109,11 @@ export class WsHandler {
       userId: this.user.userId,
       room: room.name,
       authorId: this.authorId,
+      legacyAuthorId: this.browserAuthorId,
       members: room.getMemberList(),
       history: room.getHistory(),
-      notifications: this.authorId ? {
-        enabled: this.push.isEnabled(room.name, this.authorId),
+      notifications: this.browserAuthorId ? {
+        enabled: this.push.isEnabled(room.name, this.browserAuthorId),
         publicKey: this.push.publicKey,
       } : undefined,
     }
@@ -143,6 +141,7 @@ export class WsHandler {
 
     const sayMsg: SayBroadcast = {
       type: 'say',
+      id: randomUUID(),
       userId: this.user.userId,
       authorId: this.authorId,
       username: this.user.username,
@@ -154,7 +153,7 @@ export class WsHandler {
     room.broadcastAll(sayMsg)
     if (typeof payload === 'string' || (payload && typeof payload === 'object' &&
         'type' in payload && payload.type === 'chat' && 'text' in payload && typeof payload.text === 'string')) {
-      this.push.notify(room.name, this.authorId)
+      this.push.notify(room.name, this.browserAuthorId)
     }
   }
 
@@ -169,11 +168,6 @@ export class WsHandler {
 
     // Partial merge
     this.user.meta = { ...this.user.meta, ...meta }
-
-    // If name is updated via meta, sync username
-    if (typeof meta.name === 'string' && meta.name.trim()) {
-      this.user.username = meta.name.trim()
-    }
 
     const metaUpdatedMsg: MetaUpdatedMessage = {
       type: 'meta-updated',

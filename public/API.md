@@ -2,21 +2,21 @@
 
 A shared WebSocket chatroom service for multiple applications. Connect any project to real-time rooms with user metadata and message history.
 
-**Production endpoint**: `wss://chatroom.openfun.app/ws`
-**REST API**: `https://chatroom.openfun.app/api`
+The WebSocket endpoint is `/ws` and the REST API is `/api` on the chat server's origin.
 
 ---
 
 ## Quick Start
 
+Sign in on the chat page before connecting. For programmatic clients, `POST /api/auth/register` creates an account and `POST /api/auth/login` signs in. Both accept JSON with `username` and `password` and return a session cookie. Pass that cookie in the WebSocket handshake and authenticated room API requests. `GET /api/auth/session` checks the current account and `POST /api/auth/logout` ends the session.
+
 ```javascript
-const ws = new WebSocket('wss://chatroom.openfun.app/ws')
+const ws = new WebSocket('/ws')
 
 ws.onopen = () => {
   ws.send(JSON.stringify({
     type: 'join',
     room: 'my-app-lobby',
-    username: 'alice',
     meta: { color: '#ff6b6b' }
   }))
 }
@@ -60,14 +60,13 @@ ws.onmessage = (event) => {
 
 ### Users
 - Each WebSocket connection gets a unique `userId` (UUID v4)
-- `userId` is the stable identity — display names (`username`) are not unique
+- `authorId` identifies the same account across connections in a room. `username` is the account name.
 - Users belong to exactly one room per connection
 
 ### Meta
 - Arbitrary key-value store per user, visible to all room members
 - Set at join time and updated any time via `set-meta`
 - Updates are **partial merges** — send only the fields you want to change
-- Special key: `name` — if set via `set-meta`, also updates the user's displayed `username`
 
 ### Message History
 - The past seven days of `say` events are replayed in the `joined` message
@@ -89,7 +88,6 @@ Must be the first message sent. Joins or creates a room.
 {
   "type": "join",
   "room": "my-room",
-  "username": "alice",
   "password": "secret123",
   "meta": {
     "avatar": "https://example.com/avatar.png",
@@ -101,7 +99,7 @@ Must be the first message sent. Joins or creates a room.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `room` | string | Yes | Room name `[a-z0-9-]+` |
-| `username` | string | Yes | Display name (not unique) |
+| `browserToken` | string | No | Private 64-character hexadecimal browser identifier for room push settings |
 | `password` | string | No | Required only if room is password-protected |
 | `meta` | object | No | Initial user metadata |
 
@@ -249,7 +247,6 @@ Sent when an operation fails. The connection stays open — the client may retry
 | `NOT_IN_ROOM` | Tried to `say` or `set-meta` without joining first |
 | `ALREADY_JOINED` | Tried to `join` again on the same connection |
 | `INVALID_MESSAGE` | JSON parse failure or unrecognized message format |
-| `USERNAME_REQUIRED` | `username` was missing or empty in a `join` message |
 
 ---
 
@@ -309,7 +306,6 @@ if (msg.type === 'say' && msg.payload.type === 'chat') {
 ws.send(JSON.stringify({
   type: 'join',
   room: 'world-map-1',
-  username: 'Hero123',
   meta: {
     avatar: 'warrior',
     position: { x: 0, y: 0 },
@@ -361,7 +357,6 @@ if (msg.type === 'joined') {
 ws.send(JSON.stringify({
   type: 'join',
   room: 'doc-' + documentId,
-  username: currentUser.name,
   meta: {
     avatar: currentUser.avatarUrl,
     cursor: null
@@ -384,5 +379,5 @@ document.addEventListener('mousemove', (e) => {
 - **Reconnection**: Each connection gets a new `userId`. Store your app-level user identity in `meta` (e.g., `meta.userId`) if you need to correlate reconnections.
 - **Room passwords**: The password is set by the first user to create the room. If a room was created without a password, it cannot be password-protected later (and vice versa).
 - **Data persistence**: Room settings and retained messages are saved to disk. Compose uses a named volume.
-- **Browser identity**: A client can supply a private `browserToken` of 64 lowercase hexadecimal characters at join time. `joined`, `say`, and history entries then include a stable, room-scoped `authorId` for that token. Connection `userId` values still identify individual connections.
+- **Account identity**: `joined`, `say` and current history entries include a stable, room-scoped `authorId` for the signed-in account. Connection `userId` values identify individual connections. When a client sends its existing `browserToken`, `joined` also includes its `legacyAuthorId` for recognizing older browser-authored messages.
 - **Heartbeat**: The server sends WebSocket pings every 30 seconds. Clients that don't respond are disconnected automatically.
