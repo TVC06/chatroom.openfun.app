@@ -28,18 +28,18 @@ Open http://localhost:3000 in your browser.
 ## Docker Compose
 
 ```bash
-git clone https://github.com/openfun/chatroom.git
-cd chatroom
+git clone https://github.com/TVC06/chatroom.openfun.app.git
+cd chatroom.openfun.app
 docker compose up -d
 ```
 
-The default `docker-compose.yml` includes [Traefik](https://traefik.io) labels for automatic TLS via Let's Encrypt. If you are not using Traefik, remove the `labels` block and configure your own reverse proxy to forward traffic to port 3000.
+Compose publishes the chat on `192.168.1.169:3001`. The Cloudflare Tunnel can reach it through its existing origin at `http://kotmachine:3001`.
 
 ### Environment variables
 
 | Variable | Default | Description |
 |---|---|---|
-| `PORT` | `3000` | HTTP/WebSocket port |
+| `PORT` | `3001` | HTTP/WebSocket port in Compose |
 | `WS_PATH` | `/ws` | WebSocket endpoint path |
 | `MAX_HISTORY` | `100` | Max messages kept per room |
 

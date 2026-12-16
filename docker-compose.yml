@@ -3,9 +3,9 @@ services:
     build: .
     restart: unless-stopped
     ports:
-      - "127.0.0.1:${PORT:-3000}:${PORT:-3000}"
+      - "192.168.1.169:${PORT:-3001}:${PORT:-3001}"
     environment:
-      - PORT=${PORT:-3000}
+      - PORT=${PORT:-3001}
       - WS_PATH=${WS_PATH:-/ws}
       - MAX_HISTORY=${MAX_HISTORY:-100}
     labels:
@@ -13,4 +13,4 @@ services:
       - "traefik.http.routers.chatroom.rule=Host(`chatroom.openfun.app`)"
       - "traefik.http.routers.chatroom.entrypoints=websecure"
       - "traefik.http.routers.chatroom.tls.certresolver=letsencrypt"
-      - "traefik.http.services.chatroom.loadbalancer.server.port=${PORT:-3000}"
+      - "traefik.http.services.chatroom.loadbalancer.server.port=${PORT:-3001}"
