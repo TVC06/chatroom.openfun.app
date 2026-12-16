@@ -45,6 +45,17 @@ export class WsHandler {
           else this.sendError('NOT_IN_ROOM', 'Must join a room before clearing messages.')
           break
         }
+        case 'ack-messages': {
+          const room = this.user.roomName && this.roomManager.get(this.user.roomName)
+          if (!room || !this.authorId) {
+            this.sendError('NOT_IN_ROOM', 'Join a room before acknowledging messages.')
+            break
+          }
+          const authorIds = new Set([this.authorId])
+          if (this.browserAuthorId) authorIds.add(this.browserAuthorId)
+          room.acknowledge(msg.ids, msg.stage, this.user.userId, authorIds)
+          break
+        }
         case 'set-notifications':
           if (this.user.roomName && this.browserAuthorId) {
             this.push.set(this.user.roomName, this.browserAuthorId, msg.subscription)

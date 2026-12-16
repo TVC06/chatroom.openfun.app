@@ -12,12 +12,20 @@ export interface UserInfo {
 }
 
 export interface HistoryEntry {
-  id?: string
+  id: string
   userId: string
   authorId?: string
   username: string
   timestamp: string
   payload: unknown
+  receipt?: ReceiptStage
+}
+
+export type ReceiptStage = 'delivered' | 'read'
+
+export interface MessageReceipt {
+  id: string
+  stage: ReceiptStage
 }
 
 export interface RoomInfo {
@@ -52,6 +60,7 @@ export interface SetMetaMessage {
 
 export type ClientMessage = JoinMessage | SayMessage | SetMetaMessage
   | { type: 'clear-history' }
+  | { type: 'ack-messages'; stage: ReceiptStage; ids: string[] }
   | { type: 'set-notifications'; subscription: PushSubscription | null }
 
 // ============================================================
@@ -119,6 +128,7 @@ export type ServerMessage =
   | ErrorMessage
   | { type: 'history-cleared' }
   | { type: 'history-expired'; before: number }
+  | { type: 'message-receipts'; receipts: MessageReceipt[] }
   | { type: 'notifications-updated'; enabled: boolean }
 
 // ============================================================
@@ -162,6 +172,13 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   }
 
   if (type === 'clear-history') return { type }
+
+  if (type === 'ack-messages') {
+    const { stage, ids } = parsed
+    if ((stage !== 'delivered' && stage !== 'read') || !Array.isArray(ids) || !ids.length || ids.length > 200 ||
+        !ids.every((id) => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id))) return null
+    return { type, stage, ids }
+  }
 
   if (type === 'set-notifications') {
     const { subscription } = parsed

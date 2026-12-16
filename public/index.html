@@ -283,7 +283,14 @@
       color: var(--text-muted);
       margin-bottom: 3px;
       padding: 0 4px;
+      display: flex;
+      align-items: center;
+      gap: 5px;
     }
+
+    .receipt { font-size: 13px; font-weight: 700; line-height: 1; }
+    .receipt[data-stage="delivered"], .receipt[data-stage="read"] { letter-spacing: -0.22em; padding-right: 0.22em; }
+    .receipt[data-stage="read"] { color: #73baff; }
 
     .msg-bubble {
       background: var(--msg-bg);
@@ -566,6 +573,9 @@
   let myAuthorId = null
   let legacyAuthorId = null
   let myRoom = null
+  const outgoingReceipts = new Map()
+  const pendingDelivery = new Set()
+  let readFrame = null
   let account = null
   let preferences
   let members = {}
@@ -798,7 +808,7 @@
     if (stickToBottom) scrollBottom()
   }
 
-  function appendMsg({ userId, authorId, username, payload, timestamp: ts }, container = chatMessages) {
+  function appendMsg({ id, userId, authorId, username, payload, timestamp: ts, receipt }, container = chatMessages) {
     const isOwn = userId === myUserId || Boolean(authorId && (authorId === myAuthorId || authorId === legacyAuthorId))
     const text = typeof payload === 'string'
       ? payload
@@ -807,10 +817,22 @@
     const wrapper = document.createElement('div')
     wrapper.className = `msg ${isOwn ? 'own' : 'other'}`
     wrapper.dataset.timestamp = Date.parse(ts)
+    if (id) wrapper.dataset.messageId = id
 
     const meta = document.createElement('div')
     meta.className = 'msg-meta'
     meta.textContent = isOwn ? timestamp(ts) : `${username}  ${timestamp(ts)}`
+    if (id && isOwn) {
+      const check = document.createElement('span')
+      check.className = 'receipt'
+      check.setAttribute('role', 'img')
+      showReceipt(check, receipt || 'sent')
+      outgoingReceipts.set(id, check)
+      meta.appendChild(check)
+    } else if (id && receipt !== 'read') {
+      wrapper.dataset.unread = ''
+      if (!receipt) pendingDelivery.add(id)
+    }
 
     const bubble = document.createElement('div')
     bubble.className = 'msg-bubble'
@@ -819,6 +841,43 @@
     wrapper.appendChild(meta)
     wrapper.appendChild(bubble)
     container.appendChild(wrapper)
+  }
+
+  function showReceipt(check, stage) {
+    const label = { sent: 'Sent', delivered: 'Delivered', read: 'Read' }[stage]
+    check.dataset.stage = stage
+    check.textContent = stage === 'sent' ? '✓' : '✓✓'
+    check.title = label
+    check.setAttribute('aria-label', label)
+  }
+
+  function acknowledge(stage, ids) {
+    if (!joined || ws?.readyState !== WebSocket.OPEN) return false
+    for (let index = 0; index < ids.length; index += 200) {
+      ws.send(JSON.stringify({ type: 'ack-messages', stage, ids: ids.slice(index, index + 200) }))
+    }
+    return true
+  }
+
+  function acknowledgeDelivery() {
+    if (pendingDelivery.size && acknowledge('delivered', [...pendingDelivery])) pendingDelivery.clear()
+  }
+
+  function scheduleReadCheck() {
+    if (readFrame !== null) return
+    readFrame = requestAnimationFrame(() => {
+      readFrame = null
+      if (!joined || settingsDialog.open || document.visibilityState !== 'visible' || !document.hasFocus()) return
+      const viewport = messages.getBoundingClientRect()
+      const visible = [...messages.querySelectorAll('[data-unread]')].filter((element) => {
+        const bounds = element.querySelector('.msg-bubble').getBoundingClientRect()
+        const overlap = Math.min(bounds.bottom, viewport.bottom) - Math.max(bounds.top, viewport.top)
+        return bounds.height > 0 && overlap >= Math.min(bounds.height, 24)
+      })
+      if (visible.length && acknowledge('read', visible.map((element) => element.dataset.messageId))) {
+        for (const element of visible) delete element.dataset.unread
+      }
+    })
   }
 
   function nearBottom() {
@@ -832,6 +891,8 @@
   }
 
   function resetHistory() {
+    outgoingReceipts.clear()
+    pendingDelivery.clear()
     olderHistory.replaceChildren()
     chatMessages.replaceChildren()
     refreshHistoryLayout()
@@ -864,6 +925,8 @@
     if (recentFirst) messages.scrollTop = olderHistory.childElementCount ? recentHistory.offsetTop : 0
     else scrollBottom()
     rememberLatest(entries.at(-1))
+    acknowledgeDelivery()
+    scheduleReadCheck()
   }
 
   // ── WebSocket ──────────────────────────────────────────────
@@ -969,6 +1032,16 @@
         appendMsg(msg)
         rememberLatest(msg)
         if (stickToBottom || msg.userId === myUserId) scrollBottom()
+        acknowledgeDelivery()
+        scheduleReadCheck()
+        break
+      }
+
+      case 'message-receipts': {
+        for (const { id, stage } of msg.receipts) {
+          const check = outgoingReceipts.get(id)
+          if (check) showReceipt(check, stage)
+        }
         break
       }
 
@@ -979,7 +1052,10 @@
 
       case 'history-expired':
         for (const element of messages.querySelectorAll('[data-timestamp]')) {
-          if (Number(element.dataset.timestamp) <= msg.before) element.remove()
+          if (Number(element.dataset.timestamp) <= msg.before) {
+            outgoingReceipts.delete(element.dataset.messageId)
+            element.remove()
+          }
         }
         refreshHistoryLayout()
         break
@@ -1146,7 +1222,13 @@
   earlierBtn.addEventListener('click', () => {
     messages.scrollTop = Math.max(0, recentHistory.offsetTop - messages.clientHeight / 2)
     messages.focus({ preventScroll: true })
+    scheduleReadCheck()
   })
+  messages.addEventListener('scroll', scheduleReadCheck, { passive: true })
+  settingsDialog.addEventListener('close', scheduleReadCheck)
+  document.addEventListener('visibilitychange', scheduleReadCheck)
+  window.addEventListener('focus', scheduleReadCheck)
+  window.addEventListener('resize', scheduleReadCheck)
 
   joinBtn.addEventListener('click', () => {
     if (!account) return

@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs'
 import { config } from '../config.js'
-import type { HistoryEntry, RoomInfo, ServerMessage, UserInfo } from '../types.js'
+import type { HistoryEntry, MessageReceipt, ReceiptStage, RoomInfo, ServerMessage, UserInfo } from '../types.js'
 import { User } from '../user/User.js'
 import type { RoomSnapshot, RoomStore } from './RoomStore.js'
 
@@ -70,6 +70,20 @@ export class Room {
   clearHistory(): void {
     this.saveHistory([])
     this.broadcastAll({ type: 'history-cleared' })
+  }
+
+  acknowledge(ids: string[], stage: ReceiptStage, readerId: string, authorIds: Set<string>): void {
+    const requested = new Set(ids)
+    const receipts: MessageReceipt[] = []
+    const history = this.snapshot.history.map((entry) => {
+      if (!requested.has(entry.id) || entry.userId === readerId || (entry.authorId && authorIds.has(entry.authorId)) ||
+          entry.receipt === stage || entry.receipt === 'read') return entry
+      receipts.push({ id: entry.id, stage })
+      return { ...entry, receipt: stage }
+    })
+    if (!receipts.length) return
+    this.saveHistory(history)
+    this.broadcastAll({ type: 'message-receipts', receipts })
   }
 
   expireHistory(before: number): void {

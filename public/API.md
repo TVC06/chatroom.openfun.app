@@ -70,6 +70,8 @@ ws.onmessage = (event) => {
 
 ### Message History
 - The past seven days of `say` events are replayed in the `joined` message
+- Messages include an `id`. A recipient can acknowledge up to 200 IDs at once with `{"type":"ack-messages","stage":"delivered","ids":["<message-id>"]}`. Use `read` once the message is visible in an active chat.
+- The server broadcasts changes as `message-receipts` with `receipts` entries containing `id` and `stage`. History entries include the latest `receipt` once another account acknowledges them.
 - A connected room member can send `{"type":"clear-history"}` to clear all room history. The server broadcasts `history-cleared` after saving the change.
 - When old events expire, the server broadcasts `history-expired` with a `before` timestamp in Unix milliseconds. Clients can remove rendered messages at or before that timestamp.
 - Useful for syncing game state, chat backlog, or any recent events
