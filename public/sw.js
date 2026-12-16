@@ -1,3 +1,6 @@
+const notificationSettingsCache = 'chatroom-notification-settings'
+const notificationModeKey = '/notification-display-mode'
+
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting())
 })
@@ -5,11 +8,18 @@ self.addEventListener('install', (event) => {
 self.addEventListener('push', (event) => {
   const { room } = event.data?.json() || {}
   if (typeof room !== 'string' || !/^[a-z0-9-]{1,64}$/.test(room)) return
-  event.waitUntil(self.registration.showNotification(`New message in #${room}`, {
-    body: 'Open the chat to read it.',
-    silent: true,
-    data: { room },
-  }))
+  event.waitUntil((async () => {
+    let mode
+    try {
+      const cache = await caches.open(notificationSettingsCache)
+      mode = await (await cache.match(notificationModeKey))?.text()
+    } catch { /* Use silent delivery if device preferences are unavailable. */ }
+    await self.registration.showNotification(`New message in #${room}`, {
+      body: 'Open the chat to read it.',
+      ...(mode === 'device' ? {} : { silent: true }),
+      data: { room },
+    })
+  })())
 })
 
 self.addEventListener('notificationclick', (event) => {

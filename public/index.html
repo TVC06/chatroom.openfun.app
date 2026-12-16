@@ -549,6 +549,13 @@
   <p class="hint form-group">When I return to a room</p>
   <label><input type="radio" name="history-mode" value="all"> Show all available messages</label>
   <label><input type="radio" name="history-mode" value="new"> Show new messages first. Scroll up for earlier messages.</label>
+  <div id="notification-display-settings" hidden>
+    <p class="hint form-group">Notifications on this device</p>
+    <label><input type="radio" name="notification-mode" value="silent"> Silent</label>
+    <label><input type="radio" name="notification-mode" value="device"> Use device settings</label>
+    <p class="hint">For a banner without sound, use device settings and turn off notification sounds on this device.</p>
+    <p class="hint" id="notification-display-status" role="status"></p>
+  </div>
   <form method="dialog"><button class="btn btn-ghost">Done</button></form>
 </dialog>
 
@@ -607,6 +614,11 @@
   const logoutBtn = document.getElementById('logout-btn')
   const settingsDialog = document.getElementById('settings-dialog')
   const historyModes = settingsDialog.querySelectorAll('input[name="history-mode"]')
+  const notificationModes = settingsDialog.querySelectorAll('input[name="notification-mode"]')
+  const notificationDisplayGroup = document.getElementById('notification-display-settings')
+  const notificationDisplayStatus = document.getElementById('notification-display-status')
+  const notificationSettingsCache = 'chatroom-notification-settings'
+  const notificationModeKey = '/notification-display-mode'
   const emojiBtn = document.getElementById('emoji-btn')
   const emojiMenu = document.getElementById('emoji-menu')
 
@@ -1088,12 +1100,47 @@
   for (const settingsBtn of document.querySelectorAll('.settings-btn')) {
     settingsBtn.addEventListener('click', () => {
       for (const choice of historyModes) choice.checked = choice.value === preferences.historyMode
+      notificationDisplayGroup.hidden = !supportsPush || !('caches' in window)
+      if (!notificationDisplayGroup.hidden) void loadNotificationMode()
       settingsDialog.showModal()
     })
   }
   for (const choice of historyModes) {
     choice.addEventListener('change', () => {
       savePreferences((current) => { current.historyMode = choice.value })
+    })
+  }
+  function showNotificationMode(value) {
+    for (const choice of notificationModes) {
+      choice.checked = choice.value === value
+      choice.disabled = false
+    }
+  }
+
+  async function loadNotificationMode() {
+    notificationDisplayStatus.textContent = ''
+    for (const choice of notificationModes) choice.disabled = true
+    try {
+      const cache = await caches.open(notificationSettingsCache)
+      const value = await (await cache.match(notificationModeKey))?.text()
+      showNotificationMode(value === 'device' ? 'device' : 'silent')
+    } catch {
+      notificationDisplayStatus.textContent = 'Could not load notification preferences.'
+    }
+  }
+
+  for (const choice of notificationModes) {
+    choice.addEventListener('change', async () => {
+      for (const option of notificationModes) option.disabled = true
+      try {
+        const cache = await caches.open(notificationSettingsCache)
+        await cache.put(notificationModeKey, new Response(choice.value))
+        showNotificationMode(choice.value)
+        notificationDisplayStatus.textContent = 'Saved for this device.'
+      } catch {
+        await loadNotificationMode()
+        notificationDisplayStatus.textContent = 'Could not save notification preferences.'
+      }
     })
   }
   earlierBtn.addEventListener('click', () => {
