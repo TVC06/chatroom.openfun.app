@@ -1,9 +1,14 @@
+self.addEventListener('install', (event) => {
+  event.waitUntil(self.skipWaiting())
+})
+
 self.addEventListener('push', (event) => {
   const { room } = event.data?.json() || {}
   if (typeof room !== 'string' || !/^[a-z0-9-]{1,64}$/.test(room)) return
   event.waitUntil(self.registration.showNotification(`New message in #${room}`, {
     body: 'Open the chat to read it.',
     tag: `chatroom-${room}`,
+    silent: true,
     data: { room },
   }))
 })
