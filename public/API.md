@@ -82,6 +82,8 @@ ws.onmessage = (event) => {
 
 All messages are JSON objects with a `type` field.
 
+Send `{"type":"typing","active":true}` while composing, and `active:false` when typing stops. The room broadcasts state changes with the member's `userId` and `username`. Typing state expires after six seconds without an update. `joined.typing` lists members who are currently typing.
+
 ### `join`
 
 Must be the first message sent. Joins or creates a room.

@@ -1,11 +1,12 @@
 import bcrypt from 'bcryptjs'
 import { config } from '../config.js'
-import type { HistoryEntry, MessageReceipt, ReceiptStage, RoomInfo, ServerMessage, UserInfo } from '../types.js'
+import type { HistoryEntry, MessageReceipt, ReceiptStage, RoomInfo, ServerMessage, TypingUser, UserInfo } from '../types.js'
 import { User } from '../user/User.js'
 import type { RoomSnapshot, RoomStore } from './RoomStore.js'
 
 export class Room {
   private readonly members: Map<string, User> = new Map()
+  private readonly typing = new Map<string, ReturnType<typeof setTimeout>>()
 
   constructor(private snapshot: RoomSnapshot, private readonly store: RoomStore) {}
 
@@ -31,6 +32,7 @@ export class Room {
   removeMember(userId: string): void {
     const user = this.members.get(userId)
     if (user) {
+      this.setTyping(userId, false)
       user.roomName = null
       this.members.delete(userId)
     }
@@ -42,6 +44,28 @@ export class Room {
 
   getMemberList(): UserInfo[] {
     return Array.from(this.members.values()).map((u) => u.toInfo())
+  }
+
+  getTypingMembers(): TypingUser[] {
+    return [...this.members.values()]
+      .filter((user) => this.typing.has(user.userId))
+      .map(({ userId, username }) => ({ userId, username }))
+  }
+
+  setTyping(userId: string, active: boolean): void {
+    const user = this.members.get(userId)
+    if (!user) return
+    const previous = this.typing.get(userId)
+    if (previous) clearTimeout(previous)
+
+    if (active) {
+      this.typing.set(userId, setTimeout(() => this.setTyping(userId, false), 6000).unref())
+    } else {
+      this.typing.delete(userId)
+    }
+    if (active !== Boolean(previous)) {
+      this.broadcast({ type: 'typing', userId, username: user.username, active }, userId)
+    }
   }
 
   broadcast(msg: ServerMessage, excludeUserId?: string): void {

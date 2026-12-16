@@ -263,6 +263,13 @@
     #messages.has-earlier #recent-history { min-height: 100%; }
     #earlier-btn { align-self: center; margin-bottom: 8px; }
 
+    #typing-indicator {
+      padding: 5px 20px 8px;
+      color: var(--text-muted);
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+
     .msg {
       display: flex;
       flex-direction: column;
@@ -537,6 +544,7 @@
           <div class="message-group" id="chat-messages"></div>
         </div>
       </div>
+      <div id="typing-indicator" role="status" hidden></div>
       <div class="msg-input-wrap">
         <button class="btn btn-ghost" id="emoji-btn" type="button" aria-label="Emoji" aria-expanded="false" aria-controls="emoji-menu">😊</button>
         <div id="emoji-menu" role="group" aria-label="Choose an emoji" hidden></div>
@@ -576,6 +584,10 @@
   const outgoingReceipts = new Map()
   const pendingDelivery = new Set()
   let readFrame = null
+  const typingUsers = new Map()
+  const typingNames = new Intl.ListFormat('en')
+  let typingIdleTimer
+  let lastTypingAt = null
   let account = null
   let preferences
   let members = {}
@@ -607,6 +619,7 @@
   const chatMessages = document.getElementById('chat-messages')
   const earlierBtn = document.getElementById('earlier-btn')
   const msgInput    = document.getElementById('msg-input')
+  const typingIndicator = document.getElementById('typing-indicator')
   const sendBtn     = document.getElementById('send-btn')
   const memberList  = document.getElementById('member-list')
   const leaveBtn    = document.getElementById('leave-btn')
@@ -884,6 +897,44 @@
     return messages.scrollHeight - messages.clientHeight - messages.scrollTop < 48
   }
 
+  function renderTyping() {
+    const names = [...new Set(typingUsers.values())].filter((name) => name !== account?.username)
+    const text = names.length ? `${typingNames.format(names)} ${names.length === 1 ? 'is' : 'are'} typing…` : ''
+    if (typingIndicator.textContent === text) return
+    const stickToBottom = nearBottom()
+    typingIndicator.textContent = text
+    typingIndicator.hidden = !text
+    if (stickToBottom) scrollBottom()
+  }
+
+  function stopTyping() {
+    clearTimeout(typingIdleTimer)
+    if (lastTypingAt !== null && joined && ws?.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'typing', active: false }))
+    }
+    lastTypingAt = null
+  }
+
+  function noteTyping() {
+    if (!joined || ws?.readyState !== WebSocket.OPEN || !msgInput.value.trim()) {
+      stopTyping()
+      return
+    }
+    const now = performance.now()
+    if (lastTypingAt === null || now - lastTypingAt >= 2000) {
+      ws.send(JSON.stringify({ type: 'typing', active: true }))
+      lastTypingAt = now
+    }
+    clearTimeout(typingIdleTimer)
+    typingIdleTimer = setTimeout(stopTyping, 2400)
+  }
+
+  function resetTyping() {
+    stopTyping()
+    typingUsers.clear()
+    renderTyping()
+  }
+
   function refreshHistoryLayout() {
     const hasEarlier = olderHistory.childElementCount > 0
     messages.classList.toggle('has-earlier', hasEarlier)
@@ -964,6 +1015,7 @@
       if (ws !== socket) return
       ws = null
       joined = false
+      resetTyping()
       notificationsPending = false
       renderNotifications()
       if (event.code === 4001) { setAccount(null); return }
@@ -991,6 +1043,9 @@
         myAuthorId = msg.authorId
         legacyAuthorId = msg.legacyAuthorId
         myRoom   = msg.room
+        typingUsers.clear()
+        for (const user of msg.typing || []) typingUsers.set(user.userId, user.username)
+        renderTyping()
         const roomUrl = new URL(location.href)
         roomUrl.searchParams.set('room', msg.room)
         history.replaceState(null, '', roomUrl)
@@ -1022,8 +1077,16 @@
 
       case 'user-left': {
         delete members[msg.userId]
+        if (typingUsers.delete(msg.userId)) renderTyping()
         renderMembers()
         appendSysMsg(`${msg.username} left the room`)
+        break
+      }
+
+      case 'typing': {
+        if (msg.active) typingUsers.set(msg.userId, msg.username)
+        else typingUsers.delete(msg.userId)
+        renderTyping()
         break
       }
 
@@ -1116,6 +1179,7 @@
     sendBtn.disabled = false
     msgInput.disabled = false
     msgInput.value = ''
+    resetTyping()
     toggleEmoji(false)
     joinBtn.disabled = false
   }
@@ -1303,13 +1367,9 @@
   })
 
   msgInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
       e.preventDefault()
-      const text = msgInput.value.trim()
-      if (text && send(text)) {
-        msgInput.value = ''
-        msgInput.style.height = ''
-      }
+      submitMessage()
     }
   })
 
@@ -1317,14 +1377,21 @@
   msgInput.addEventListener('input', () => {
     msgInput.style.height = ''
     msgInput.style.height = Math.min(msgInput.scrollHeight, 120) + 'px'
+    noteTyping()
   })
 
-  sendBtn.addEventListener('click', () => {
+  function submitMessage() {
     const text = msgInput.value.trim()
     if (text && send(text)) {
       msgInput.value = ''
       msgInput.style.height = ''
+      stopTyping()
     }
+  }
+  sendBtn.addEventListener('click', submitMessage)
+  window.addEventListener('blur', stopTyping)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') stopTyping()
   })
 
   function toggleEmoji(open) {

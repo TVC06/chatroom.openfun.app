@@ -11,6 +11,8 @@ export interface UserInfo {
   meta: Record<string, unknown>
 }
 
+export type TypingUser = Pick<UserInfo, 'userId' | 'username'>
+
 export interface HistoryEntry {
   id: string
   userId: string
@@ -60,6 +62,7 @@ export interface SetMetaMessage {
 
 export type ClientMessage = JoinMessage | SayMessage | SetMetaMessage
   | { type: 'clear-history' }
+  | { type: 'typing'; active: boolean }
   | { type: 'ack-messages'; stage: ReceiptStage; ids: string[] }
   | { type: 'set-notifications'; subscription: PushSubscription | null }
 
@@ -75,6 +78,7 @@ export interface JoinedMessage {
   legacyAuthorId?: string
   members: UserInfo[]
   history: HistoryEntry[]
+  typing: TypingUser[]
   notifications?: { enabled: boolean; publicKey: string }
 }
 
@@ -128,6 +132,7 @@ export type ServerMessage =
   | ErrorMessage
   | { type: 'history-cleared' }
   | { type: 'history-expired'; before: number }
+  | ({ type: 'typing'; active: boolean } & TypingUser)
   | { type: 'message-receipts'; receipts: MessageReceipt[] }
   | { type: 'notifications-updated'; enabled: boolean }
 
@@ -172,6 +177,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   }
 
   if (type === 'clear-history') return { type }
+  if (type === 'typing' && typeof parsed.active === 'boolean') return { type, active: parsed.active }
 
   if (type === 'ack-messages') {
     const { stage, ids } = parsed

@@ -36,6 +36,11 @@ export class WsHandler {
         case 'say':
           this.handleSay(msg.payload)
           break
+        case 'typing': {
+          const room = this.user.roomName && this.roomManager.get(this.user.roomName)
+          if (room) room.setTyping(this.user.userId, msg.active)
+          break
+        }
         case 'set-meta':
           this.handleSetMeta(msg.meta)
           break
@@ -123,6 +128,7 @@ export class WsHandler {
       legacyAuthorId: this.browserAuthorId,
       members: room.getMemberList(),
       history: room.getHistory(),
+      typing: room.getTypingMembers(),
       notifications: this.browserAuthorId ? {
         enabled: this.push.isEnabled(room.name, this.browserAuthorId),
         publicKey: this.push.publicKey,
@@ -161,6 +167,7 @@ export class WsHandler {
     }
     const { type, ...entry } = sayMsg
     room.pushHistory(entry)
+    room.setTyping(this.user.userId, false)
     room.broadcastAll(sayMsg)
     if (typeof payload === 'string' || (payload && typeof payload === 'object' &&
         'type' in payload && payload.type === 'chat' && 'text' in payload && typeof payload.text === 'string')) {
