@@ -80,7 +80,7 @@
       font-weight: 500;
     }
 
-    input {
+    input, select {
       width: 100%;
       background: var(--surface2);
       border: 1px solid var(--border);
@@ -92,7 +92,7 @@
       transition: border-color 0.15s;
     }
 
-    input:focus { border-color: var(--accent); }
+    input:focus, select:focus { border-color: var(--accent); }
     input::placeholder { color: var(--text-muted); opacity: 0.6; }
 
     .hint {
@@ -396,6 +396,7 @@
     @media (max-width: 600px) {
       .sidebar { display: none; }
       .msg { max-width: 90%; }
+      .chat-header, .header-actions { flex-wrap: wrap; }
     }
 
     .typing-area {
@@ -417,6 +418,10 @@
       <label for="inp-room">Room name</label>
       <input id="inp-room" type="text" placeholder="e.g. general, my-project" autocomplete="off" />
       <div class="hint">Letters, numbers, hyphens only. Case-insensitive.</div>
+    </div>
+    <div class="form-group" id="recent-rooms-group" hidden>
+      <label for="recent-rooms">Recent rooms</label>
+      <select id="recent-rooms"></select>
     </div>
     <div class="form-group">
       <label for="inp-user">Your name</label>
@@ -442,6 +447,7 @@
     </div>
     <div class="header-actions">
       <button class="btn btn-ghost" id="copy-btn" title="Copy WebSocket URL">Copy WS URL</button>
+      <button class="btn btn-ghost" id="clear-btn">Clear chat</button>
       <button class="btn btn-danger" id="leave-btn">Leave</button>
     </div>
   </div>
@@ -465,8 +471,14 @@
   // ── State ──────────────────────────────────────────────────
   let ws = null
   let myUserId = null
+  let myAuthorId = null
   let myRoom = null
-  let members = {}   // userId -> { userId, username, meta }
+  let members = {}
+  let reconnectTimer
+  let retryDelay = 1000
+  let joined = false
+  const profileKey = 'chatroom.profile'
+  const profile = loadProfile()
 
   // ── DOM ────────────────────────────────────────────────────
   const joinScreen  = document.getElementById('join-screen')
@@ -485,6 +497,40 @@
   const memberList  = document.getElementById('member-list')
   const leaveBtn    = document.getElementById('leave-btn')
   const copyBtn     = document.getElementById('copy-btn')
+  const clearBtn    = document.getElementById('clear-btn')
+  const recentRooms = document.getElementById('recent-rooms')
+  const recentGroup = document.getElementById('recent-rooms-group')
+
+  function loadProfile() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(profileKey))
+      return {
+        token: typeof saved?.token === 'string' ? saved.token : undefined,
+        username: typeof saved?.username === 'string' ? saved.username : '',
+        rooms: Array.isArray(saved?.rooms) ? saved.rooms.filter((room) => typeof room === 'string') : [],
+      }
+    } catch { return { rooms: [] } }
+  }
+
+  function saveProfile() {
+    try { localStorage.setItem(profileKey, JSON.stringify(profile)) }
+    catch { /* The chat still works when browser storage is unavailable. */ }
+  }
+
+  function browserToken() {
+    const stored = loadProfile().token || profile.token
+    if (/^[a-f0-9]{64}$/.test(stored || '')) return stored
+    profile.token = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
+      byte.toString(16).padStart(2, '0')).join('')
+    saveProfile()
+    return profile.token
+  }
+
+  function renderRecentRooms() {
+    recentRooms.replaceChildren(new Option('Choose a room', ''))
+    for (const room of profile.rooms) recentRooms.add(new Option(`#${room}`, room))
+    recentGroup.hidden = !profile.rooms.length
+  }
 
   // ── Helpers ────────────────────────────────────────────────
   function wsUrl() {
@@ -574,14 +620,15 @@
     scrollBottom()
   }
 
-  function appendMsg({ userId, username, payload, timestamp: ts }) {
-    const isOwn = userId === myUserId
+  function appendMsg({ userId, authorId, username, payload, timestamp: ts }) {
+    const isOwn = userId === myUserId || Boolean(authorId && authorId === myAuthorId)
     const text = typeof payload === 'string'
       ? payload
       : (payload?.text ?? JSON.stringify(payload))
 
     const wrapper = document.createElement('div')
     wrapper.className = `msg ${isOwn ? 'own' : 'other'}`
+    wrapper.dataset.timestamp = Date.parse(ts)
 
     const meta = document.createElement('div')
     meta.className = 'msg-meta'
@@ -599,34 +646,53 @@
 
   // ── WebSocket ──────────────────────────────────────────────
   function connect(room, username, password) {
-    ws = new WebSocket(wsUrl())
+    const socket = new WebSocket(wsUrl())
+    ws = socket
+    const joinTimeout = setTimeout(() => socket.close(), 15000)
 
-    ws.onopen = () => {
-      ws.send(JSON.stringify({
+    socket.onopen = () => {
+      if (ws !== socket) return
+      socket.send(JSON.stringify({
         type: 'join',
         room,
         username,
+        browserToken: browserToken(),
         ...(password ? { password } : {}),
       }))
     }
 
-    ws.onmessage = (ev) => {
+    socket.onmessage = (ev) => {
+      if (ws !== socket) return
       let msg
       try { msg = JSON.parse(ev.data) } catch { return }
+      if (msg.type === 'joined') {
+        clearTimeout(joinTimeout)
+        retryDelay = 1000
+        joined = true
+        const latest = loadProfile()
+        profile.username = username
+        profile.token = latest.token || profile.token
+        profile.rooms = [...new Set([msg.room, ...latest.rooms, ...profile.rooms])]
+        saveProfile()
+        renderRecentRooms()
+      }
       handleMessage(msg)
     }
 
-    ws.onclose = () => {
-      if (myRoom) {
-        appendSysMsg('Disconnected from server.')
-        sendBtn.disabled = true
-        msgInput.disabled = true
+    socket.onclose = () => {
+      clearTimeout(joinTimeout)
+      if (ws !== socket) return
+      ws = null
+      joined = false
+      if (!myRoom) {
+        showError('Could not connect to the server. Please try again.')
+        joinBtn.disabled = false
+        return
       }
-    }
-
-    ws.onerror = () => {
-      showError('Could not connect to the server. Please try again.')
-      switchToJoin()
+      hdrMeta.textContent = 'Disconnected. Reconnecting…'
+      sendBtn.disabled = msgInput.disabled = clearBtn.disabled = true
+      reconnectTimer = setTimeout(() => connect(room, username, password), retryDelay)
+      retryDelay = Math.min(retryDelay * 2, 30000)
     }
   }
 
@@ -634,7 +700,10 @@
     switch (msg.type) {
       case 'joined': {
         myUserId = msg.userId
+        myAuthorId = msg.authorId
         myRoom   = msg.room
+        messages.replaceChildren()
+        sendBtn.disabled = msgInput.disabled = clearBtn.disabled = false
 
         // Populate member map
         members = {}
@@ -675,6 +744,17 @@
         break
       }
 
+      case 'history-cleared':
+        messages.replaceChildren()
+        appendSysMsg('Chat history was cleared.')
+        break
+
+      case 'history-expired':
+        for (const element of messages.querySelectorAll('[data-timestamp]')) {
+          if (Number(element.dataset.timestamp) <= msg.before) element.remove()
+        }
+        break
+
       case 'meta-updated': {
         if (members[msg.userId]) {
           members[msg.userId].username = msg.username
@@ -685,11 +765,9 @@
       }
 
       case 'error': {
-        if (!myRoom) {
-          // Pre-join errors
+        if (!joined) {
+          leaveRoom()
           showError(msg.message)
-          joinBtn.disabled = false
-          ws = null
         } else {
           appendSysMsg(`Error: ${msg.message}`)
         }
@@ -699,8 +777,9 @@
   }
 
   function send(text) {
-    if (!ws || ws.readyState !== WebSocket.OPEN) return
+    if (!joined || ws?.readyState !== WebSocket.OPEN) return false
     ws.send(JSON.stringify({ type: 'say', payload: { type: 'chat', text } }))
+    return true
   }
 
   // ── UI transitions ─────────────────────────────────────────
@@ -714,6 +793,7 @@
     chatScreen.style.display = 'none'
     joinScreen.style.display = 'block'
     myUserId = null
+    myAuthorId = null
     myRoom   = null
     members  = {}
     messages.innerHTML = ''
@@ -721,6 +801,17 @@
     sendBtn.disabled = false
     msgInput.disabled = false
     msgInput.value = ''
+    joinBtn.disabled = false
+  }
+
+  function leaveRoom() {
+    clearTimeout(reconnectTimer)
+    const socket = ws
+    ws = null
+    joined = false
+    retryDelay = 1000
+    socket?.close()
+    switchToJoin()
   }
 
   // ── Event listeners ────────────────────────────────────────
@@ -738,9 +829,20 @@
     connect(room, username, password)
   })
 
-  leaveBtn.addEventListener('click', () => {
-    ws?.close()
-    switchToJoin()
+  inpUser.value = profile.username || ''
+  renderRecentRooms()
+  recentRooms.addEventListener('change', () => {
+    inpRoom.value = recentRooms.value
+    inpPass.value = ''
+    inpPass.focus()
+  })
+
+  leaveBtn.addEventListener('click', leaveRoom)
+  clearBtn.addEventListener('click', () => {
+    if (joined && ws?.readyState === WebSocket.OPEN &&
+        confirm('Clear the chat history for everyone in this room?')) {
+      if (joined && ws?.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'clear-history' }))
+    }
   })
 
   copyBtn.addEventListener('click', () => {
@@ -754,8 +856,7 @@
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       const text = msgInput.value.trim()
-      if (text) {
-        send(text)
+      if (text && send(text)) {
         msgInput.value = ''
         msgInput.style.height = ''
       }
@@ -770,17 +871,16 @@
 
   sendBtn.addEventListener('click', () => {
     const text = msgInput.value.trim()
-    if (text) {
-      send(text)
+    if (text && send(text)) {
       msgInput.value = ''
       msgInput.style.height = ''
     }
   })
 
   // Enter in join form
-  [inpRoom, inpUser, inpPass].forEach(el => {
+  for (const el of [inpRoom, inpUser, inpPass]) {
     el.addEventListener('keydown', e => { if (e.key === 'Enter') joinBtn.click() })
-  })
+  }
 
   // Normalize room name while typing
   inpRoom.addEventListener('input', () => {

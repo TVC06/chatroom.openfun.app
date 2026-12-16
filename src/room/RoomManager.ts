@@ -1,6 +1,8 @@
+import bcrypt from 'bcryptjs'
 import { config } from '../config.js'
 import type { ErrorCode, RoomInfo } from '../types.js'
 import { Room } from './Room.js'
+import { RoomStore } from './RoomStore.js'
 
 export type GetOrCreateResult =
   | { ok: true; room: Room }
@@ -9,6 +11,15 @@ export type GetOrCreateResult =
 export class RoomManager {
   private static instance: RoomManager
   private readonly rooms: Map<string, Room> = new Map()
+  private readonly store = new RoomStore(config.DATA_DIR)
+
+  private constructor() {
+    for (const snapshot of this.store.load()) {
+      this.rooms.set(snapshot.name, new Room(snapshot, this.store))
+    }
+    this.expireHistory()
+    setInterval(() => this.expireHistory(), 60_000).unref()
+  }
 
   static getInstance(): RoomManager {
     if (!RoomManager.instance) {
@@ -40,7 +51,14 @@ export class RoomManager {
       return { ok: true, room: existing }
     }
 
-    const room = new Room(normalized, password)
+    const snapshot = {
+      name: normalized,
+      passwordHash: password ? bcrypt.hashSync(password, 1) : null,
+      createdAt: new Date().toISOString(),
+      history: [],
+    }
+    this.store.save(snapshot)
+    const room = new Room(snapshot, this.store)
     this.rooms.set(normalized, room)
     return { ok: true, room }
   }
@@ -49,10 +67,14 @@ export class RoomManager {
     return this.rooms.get(name.toLowerCase())
   }
 
-  cleanupIfEmpty(name: string): void {
-    const room = this.rooms.get(name)
-    if (room?.isEmpty()) {
-      this.rooms.delete(name)
+  private expireHistory(): void {
+    const before = Date.now() - config.HISTORY_RETENTION_MS
+    for (const room of this.rooms.values()) {
+      try {
+        room.expireHistory(before)
+      } catch (error) {
+        console.error(`Could not expire history for ${room.name}`, error)
+      }
     }
   }
 

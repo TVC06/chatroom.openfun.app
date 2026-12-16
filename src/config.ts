@@ -1,7 +1,8 @@
 export const config = {
   PORT: parseInt(process.env.PORT ?? '3000', 10),
   WS_PATH: process.env.WS_PATH ?? '/ws',
-  MAX_HISTORY: parseInt(process.env.MAX_HISTORY ?? '100', 10),
+  DATA_DIR: process.env.CHAT_DATA_DIR ?? 'data',
+  HISTORY_RETENTION_MS: 7 * 24 * 60 * 60 * 1000,
   ROOM_NAME_PATTERN: /^[a-z0-9-]+$/,
   ROOM_NAME_MAX_LENGTH: 64,
 }

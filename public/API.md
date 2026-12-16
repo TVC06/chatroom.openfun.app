@@ -54,7 +54,7 @@ ws.onmessage = (event) => {
 
 ### Rooms
 - Room names match `[a-z0-9-]+` and are case-insensitive (normalized to lowercase)
-- Rooms are created automatically on first join; deleted automatically when last user leaves
+- Rooms are created on first join and retained after everyone leaves
 - Rooms can optionally have a password set by the first user who creates them
 - Max room name length: 64 characters
 
@@ -70,7 +70,9 @@ ws.onmessage = (event) => {
 - Special key: `name` — if set via `set-meta`, also updates the user's displayed `username`
 
 ### Message History
-- The last 100 `say` events per room are replayed to new joiners in the `joined` message
+- The past seven days of `say` events are replayed in the `joined` message
+- A connected room member can send `{"type":"clear-history"}` to clear all room history. The server broadcasts `history-cleared` after saving the change.
+- When old events expire, the server broadcasts `history-expired` with a `before` timestamp in Unix milliseconds. Clients can remove rendered messages at or before that timestamp.
 - Useful for syncing game state, chat backlog, or any recent events
 
 ---
@@ -381,6 +383,6 @@ document.addEventListener('mousemove', (e) => {
 
 - **Reconnection**: Each connection gets a new `userId`. Store your app-level user identity in `meta` (e.g., `meta.userId`) if you need to correlate reconnections.
 - **Room passwords**: The password is set by the first user to create the room. If a room was created without a password, it cannot be password-protected later (and vice versa).
-- **Data persistence**: All data is in-memory. Server restarts clear all rooms and history.
-- **History limit**: Last 100 `say` events per room are kept and replayed to new joiners.
+- **Data persistence**: Room settings and retained messages are saved to disk. Compose uses a named volume.
+- **Browser identity**: A client can supply a private `browserToken` of 64 lowercase hexadecimal characters at join time. `joined`, `say`, and history entries then include a stable, room-scoped `authorId` for that token. Connection `userId` values still identify individual connections.
 - **Heartbeat**: The server sends WebSocket pings every 30 seconds. Clients that don't respond are disconnected automatically.

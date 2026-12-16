@@ -4,6 +4,7 @@ import express from 'express'
 import { config } from './config.js'
 import router from './http/router.js'
 import { createWsServer } from './ws/WsServer.js'
+import { RoomManager } from './room/RoomManager.js'
 
 const app = express()
 app.use(express.json())
@@ -11,6 +12,7 @@ app.use(express.static(path.join(__dirname, '..', 'public')))
 app.use('/api', router)
 
 const server = http.createServer(app)
+RoomManager.getInstance()
 createWsServer(server)
 
 server.listen(config.PORT, () => {

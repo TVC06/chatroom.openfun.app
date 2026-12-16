@@ -6,9 +6,10 @@ A lightweight, self-hosted WebSocket chatroom service designed to be shared acro
 
 ## Features
 
-- **Instant rooms** — any room name is created on demand; deleted automatically when empty
+- **Instant rooms** — any room name is created on demand and remembered across restarts
 - **User metadata** — attach arbitrary key-value data per user (avatar, color, position, …)
-- **Message history** — last 100 events replayed to new joiners
+- **Message history** — messages stay for seven days unless a room member clears the chat
+- **Browser chat** — reconnects while the tab stays open, remembers recent rooms and your name, and recognizes your earlier messages in the same browser
 - **Optional room passwords** — set by the first person to create the room
 - **REST API** — list rooms and members over HTTP
 - **Built-in web UI** — functional chat interface served at `/`
@@ -41,7 +42,7 @@ Compose publishes the chat on `192.168.1.169:3001`. The Cloudflare Tunnel can re
 |---|---|---|
 | `PORT` | `3001` | HTTP/WebSocket port in Compose |
 | `WS_PATH` | `/ws` | WebSocket endpoint path |
-| `MAX_HISTORY` | `100` | Max messages kept per room |
+| `CHAT_DATA_DIR` | `data` | Directory for room settings and history when running Node directly |
 
 Copy `.env.example` to `.env` and adjust as needed:
 
@@ -51,6 +52,8 @@ docker compose up -d
 ```
 
 `PORT` controls both the host-side and container-side port, so setting `PORT=8080` in `.env` exposes the service on `host:8080`.
+
+Compose stores chat history and room settings in the `chat-data` volume. Keep that volume when rebuilding or replacing the container.
 
 ## Local development
 

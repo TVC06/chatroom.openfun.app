@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { RoomManager } from '../room/RoomManager.js'
 import type { ErrorCode, ErrorMessage, JoinedMessage, MetaUpdatedMessage, SayBroadcast, UserJoinedMessage, UserLeftMessage } from '../types.js'
 import { parseClientMessage } from '../types.js'
@@ -7,6 +8,7 @@ import type WebSocket from 'ws'
 export class WsHandler {
   private readonly user: User
   private readonly roomManager: RoomManager
+  private authorId?: string
 
   constructor(ws: WebSocket) {
     this.user = new User(ws)
@@ -23,16 +25,27 @@ export class WsHandler {
       return
     }
 
-    switch (msg.type) {
-      case 'join':
-        this.handleJoin(msg.room, msg.username, msg.password, msg.meta)
-        break
-      case 'say':
-        this.handleSay(msg.payload)
-        break
-      case 'set-meta':
-        this.handleSetMeta(msg.meta)
-        break
+    try {
+      switch (msg.type) {
+        case 'join':
+          this.handleJoin(msg.room, msg.username, msg.password, msg.meta, msg.browserToken)
+          break
+        case 'say':
+          this.handleSay(msg.payload)
+          break
+        case 'set-meta':
+          this.handleSetMeta(msg.meta)
+          break
+        case 'clear-history': {
+          const room = this.user.roomName && this.roomManager.get(this.user.roomName)
+          if (room) room.clearHistory()
+          else this.sendError('NOT_IN_ROOM', 'Must join a room before clearing messages.')
+          break
+        }
+      }
+    } catch (error) {
+      console.error('Could not update room state', error)
+      this.sendError('STORAGE_ERROR', 'Could not save room data. Please try again.')
     }
   }
 
@@ -51,7 +64,6 @@ export class WsHandler {
       timestamp: new Date().toISOString(),
     }
     room.broadcastAll(leftMsg)
-    this.roomManager.cleanupIfEmpty(roomName)
   }
 
   private handleJoin(
@@ -59,6 +71,7 @@ export class WsHandler {
     username: string,
     password: string | undefined,
     initialMeta: Record<string, unknown> | undefined,
+    browserToken: string | undefined,
   ): void {
     if (this.user.roomName !== null) {
       this.sendError('ALREADY_JOINED', 'Already joined a room. Open a new connection to join a different room.')
@@ -77,6 +90,9 @@ export class WsHandler {
     }
 
     const room = result.room
+    this.authorId = browserToken
+      ? createHash('sha256').update(`${room.name}:${browserToken}`).digest('hex')
+      : undefined
     this.user.username = username.trim()
     this.user.meta = initialMeta ?? {}
     room.addMember(this.user)
@@ -86,6 +102,7 @@ export class WsHandler {
       type: 'joined',
       userId: this.user.userId,
       room: room.name,
+      authorId: this.authorId,
       members: room.getMemberList(),
       history: room.getHistory(),
     }
@@ -111,21 +128,16 @@ export class WsHandler {
     const room = this.roomManager.get(this.user.roomName)
     if (!room) return
 
-    const timestamp = new Date().toISOString()
-    room.pushHistory({
-      userId: this.user.userId,
-      username: this.user.username,
-      timestamp,
-      payload,
-    })
-
     const sayMsg: SayBroadcast = {
       type: 'say',
       userId: this.user.userId,
+      authorId: this.authorId,
       username: this.user.username,
-      timestamp,
+      timestamp: new Date().toISOString(),
       payload,
     }
+    const { type, ...entry } = sayMsg
+    room.pushHistory(entry)
     room.broadcastAll(sayMsg)
   }
 

@@ -10,6 +10,7 @@ export interface UserInfo {
 
 export interface HistoryEntry {
   userId: string
+  authorId?: string
   username: string
   timestamp: string
   payload: unknown
@@ -32,6 +33,7 @@ export interface JoinMessage {
   room: string
   username: string
   password?: string
+  browserToken?: string
   meta?: Record<string, unknown>
 }
 
@@ -45,7 +47,7 @@ export interface SetMetaMessage {
   meta: Record<string, unknown>
 }
 
-export type ClientMessage = JoinMessage | SayMessage | SetMetaMessage
+export type ClientMessage = JoinMessage | SayMessage | SetMetaMessage | { type: 'clear-history' }
 
 // ============================================================
 // Server → Client messages
@@ -55,6 +57,7 @@ export interface JoinedMessage {
   type: 'joined'
   userId: string
   room: string
+  authorId?: string
   members: UserInfo[]
   history: HistoryEntry[]
 }
@@ -74,12 +77,8 @@ export interface UserLeftMessage {
   timestamp: string
 }
 
-export interface SayBroadcast {
+export interface SayBroadcast extends HistoryEntry {
   type: 'say'
-  userId: string
-  username: string
-  timestamp: string
-  payload: unknown
 }
 
 export interface MetaUpdatedMessage {
@@ -97,6 +96,7 @@ export type ErrorCode =
   | 'ALREADY_JOINED'
   | 'INVALID_MESSAGE'
   | 'USERNAME_REQUIRED'
+  | 'STORAGE_ERROR'
 
 export interface ErrorMessage {
   type: 'error'
@@ -111,6 +111,8 @@ export type ServerMessage =
   | SayBroadcast
   | MetaUpdatedMessage
   | ErrorMessage
+  | { type: 'history-cleared' }
+  | { type: 'history-expired'; before: number }
 
 // ============================================================
 // Type guards
@@ -138,6 +140,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       room: parsed.room,
       username: parsed.username,
       password: typeof parsed.password === 'string' ? parsed.password : undefined,
+      browserToken: typeof parsed.browserToken === 'string' && /^[a-f0-9]{64}$/.test(parsed.browserToken)
+        ? parsed.browserToken : undefined,
       meta: isObject(parsed.meta) ? parsed.meta : undefined,
     }
   }
@@ -151,6 +155,8 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     if (!isObject(parsed.meta)) return null
     return { type: 'set-meta', meta: parsed.meta }
   }
+
+  if (type === 'clear-history') return { type }
 
   return null
 }

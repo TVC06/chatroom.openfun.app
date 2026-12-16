@@ -2,29 +2,25 @@ import bcrypt from 'bcryptjs'
 import { config } from '../config.js'
 import type { HistoryEntry, RoomInfo, ServerMessage, UserInfo } from '../types.js'
 import { User } from '../user/User.js'
-import { MessageHistory } from './MessageHistory.js'
+import type { RoomSnapshot, RoomStore } from './RoomStore.js'
 
 export class Room {
-  readonly name: string
-  private readonly passwordHash: string | null
   private readonly members: Map<string, User> = new Map()
-  private readonly history: MessageHistory
-  readonly createdAt: Date = new Date()
 
-  constructor(name: string, password?: string) {
-    this.name = name
-    this.passwordHash = password ? bcrypt.hashSync(password, 1) : null
-    this.history = new MessageHistory(config.MAX_HISTORY)
+  constructor(private snapshot: RoomSnapshot, private readonly store: RoomStore) {}
+
+  get name(): string {
+    return this.snapshot.name
   }
 
   checkPassword(password?: string): boolean {
-    if (this.passwordHash === null) return true
+    if (this.snapshot.passwordHash === null) return true
     if (!password) return false
-    return bcrypt.compareSync(password, this.passwordHash)
+    return bcrypt.compareSync(password, this.snapshot.passwordHash)
   }
 
   get hasPassword(): boolean {
-    return this.passwordHash !== null
+    return this.snapshot.passwordHash !== null
   }
 
   addMember(user: User): void {
@@ -63,15 +59,30 @@ export class Room {
   }
 
   pushHistory(entry: HistoryEntry): void {
-    this.history.push(entry)
+    this.saveHistory([...this.snapshot.history, entry])
   }
 
   getHistory(): HistoryEntry[] {
-    return this.history.getAll()
+    const before = Date.now() - config.HISTORY_RETENTION_MS
+    return this.snapshot.history.filter((entry) => Date.parse(entry.timestamp) > before)
   }
 
-  isEmpty(): boolean {
-    return this.members.size === 0
+  clearHistory(): void {
+    this.saveHistory([])
+    this.broadcastAll({ type: 'history-cleared' })
+  }
+
+  expireHistory(before: number): void {
+    const history = this.snapshot.history.filter((entry) => Date.parse(entry.timestamp) > before)
+    if (history.length === this.snapshot.history.length) return
+    this.saveHistory(history)
+    this.broadcastAll({ type: 'history-expired', before })
+  }
+
+  private saveHistory(history: HistoryEntry[]): void {
+    const snapshot = { ...this.snapshot, history }
+    this.store.save(snapshot)
+    this.snapshot = snapshot
   }
 
   toInfo(): RoomInfo {
@@ -79,7 +90,7 @@ export class Room {
       name: this.name,
       memberCount: this.members.size,
       hasPassword: this.hasPassword,
-      createdAt: this.createdAt.toISOString(),
+      createdAt: this.snapshot.createdAt,
       members: this.getMemberList(),
     }
   }
