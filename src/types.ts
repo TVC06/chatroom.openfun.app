@@ -1,5 +1,6 @@
 import type { PushSubscription } from 'web-push'
 import { isPushEndpoint } from './push/RoomPush.js'
+import { parseStudyAction, type StudyAction, type StudyState } from './room/Study.js'
 
 // ============================================================
 // Shared types
@@ -63,6 +64,7 @@ export interface SetMetaMessage {
 export type ClientMessage = JoinMessage | SayMessage | SetMetaMessage
   | { type: 'clear-history' }
   | { type: 'typing'; active: boolean }
+  | { type: 'study'; action: StudyAction }
   | { type: 'ack-messages'; stage: ReceiptStage; ids: string[] }
   | { type: 'set-notifications'; subscription: PushSubscription | null }
 
@@ -79,6 +81,8 @@ export interface JoinedMessage {
   members: UserInfo[]
   history: HistoryEntry[]
   typing: TypingUser[]
+  study: StudyState
+  serverTime: number
   notifications?: { enabled: boolean; publicKey: string }
 }
 
@@ -116,6 +120,7 @@ export type ErrorCode =
   | 'ALREADY_JOINED'
   | 'INVALID_MESSAGE'
   | 'STORAGE_ERROR'
+  | 'STUDY_ACTION_REJECTED'
 
 export interface ErrorMessage {
   type: 'error'
@@ -134,6 +139,7 @@ export type ServerMessage =
   | { type: 'history-expired'; before: number }
   | ({ type: 'typing'; active: boolean } & TypingUser)
   | { type: 'message-receipts'; receipts: MessageReceipt[] }
+  | { type: 'study-updated'; study: StudyState; serverTime: number }
   | { type: 'notifications-updated'; enabled: boolean }
 
 // ============================================================
@@ -178,6 +184,10 @@ export function parseClientMessage(raw: string): ClientMessage | null {
 
   if (type === 'clear-history') return { type }
   if (type === 'typing' && typeof parsed.active === 'boolean') return { type, active: parsed.active }
+  if (type === 'study') {
+    const action = parseStudyAction(parsed.action)
+    return action ? { type, action } : null
+  }
 
   if (type === 'ack-messages') {
     const { stage, ids } = parsed

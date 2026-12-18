@@ -3,6 +3,7 @@ import { config } from '../config.js'
 import type { HistoryEntry, MessageReceipt, ReceiptStage, RoomInfo, ServerMessage, TypingUser, UserInfo } from '../types.js'
 import { User } from '../user/User.js'
 import type { RoomSnapshot, RoomStore } from './RoomStore.js'
+import { defaultStudy, updateStudy, type StudyAction, type StudyState } from './Study.js'
 
 export class Room {
   private readonly members: Map<string, User> = new Map()
@@ -86,6 +87,18 @@ export class Room {
     this.saveHistory([...this.snapshot.history, entry])
   }
 
+  get study(): StudyState {
+    return this.snapshot.study ?? defaultStudy
+  }
+
+  applyStudy(action: StudyAction): string | undefined {
+    const now = Date.now()
+    const study = updateStudy(this.study, action, now)
+    if (typeof study === 'string') return study
+    if (study !== this.study) this.save({ ...this.snapshot, study })
+    this.broadcastAll({ type: 'study-updated', study, serverTime: now })
+  }
+
   getHistory(): HistoryEntry[] {
     const before = Date.now() - config.HISTORY_RETENTION_MS
     return this.snapshot.history.filter((entry) => Date.parse(entry.timestamp) > before)
@@ -118,7 +131,10 @@ export class Room {
   }
 
   private saveHistory(history: HistoryEntry[]): void {
-    const snapshot = { ...this.snapshot, history }
+    this.save({ ...this.snapshot, history })
+  }
+
+  private save(snapshot: RoomSnapshot): void {
     this.store.save(snapshot)
     this.snapshot = snapshot
   }

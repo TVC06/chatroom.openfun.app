@@ -84,6 +84,8 @@ All messages are JSON objects with a `type` field.
 
 Send `{"type":"typing","active":true}` while composing, and `active:false` when typing stops. The room broadcasts state changes with the member's `userId` and `username`. Typing state expires after six seconds without an update. `joined.typing` lists members who are currently typing.
 
+`joined.study` contains the room's study settings, timer and checklist. Send a `study` message with an `action`, for example `{"type":"study","action":{"kind":"start","preset":"focus-25"}}`. Room updates broadcast `study-updated` with the new `study` state and `serverTime` in Unix milliseconds. A running timer uses an absolute `endsAt` from that clock.
+
 ### `join`
 
 Must be the first message sent. Joins or creates a room.

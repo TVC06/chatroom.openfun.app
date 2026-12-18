@@ -41,6 +41,15 @@ export class WsHandler {
           if (room) room.setTyping(this.user.userId, msg.active)
           break
         }
+        case 'study': {
+          const room = this.user.roomName && this.roomManager.get(this.user.roomName)
+          if (!room) this.sendError('NOT_IN_ROOM', 'Join a room before changing study settings.')
+          else {
+            const error = room.applyStudy(msg.action)
+            if (error) this.sendError('STUDY_ACTION_REJECTED', error)
+          }
+          break
+        }
         case 'set-meta':
           this.handleSetMeta(msg.meta)
           break
@@ -129,6 +138,8 @@ export class WsHandler {
       members: room.getMemberList(),
       history: room.getHistory(),
       typing: room.getTypingMembers(),
+      study: room.study,
+      serverTime: Date.now(),
       notifications: this.browserAuthorId ? {
         enabled: this.push.isEnabled(room.name, this.browserAuthorId),
         publicKey: this.push.publicKey,

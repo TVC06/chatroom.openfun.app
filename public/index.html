@@ -237,6 +237,24 @@
       overflow: hidden;
     }
 
+    #study-panel { padding: 8px 20px; background: var(--surface); border-bottom: 1px solid var(--border); }
+    #study-panel > * + * { margin-top: 8px; }
+    .study-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .study-clock { color: var(--text); font-weight: 700; font-size: 21px; font-variant-numeric: tabular-nums; }
+    #study-preset, #study-task-input { width: auto; min-width: 0; }
+    #study-task-input { flex: 1; }
+    #study-tasks summary { cursor: pointer; color: var(--text-muted); padding: 4px 0; }
+    #study-task-list { list-style: none; max-height: min(20vh, 150px); overflow: auto; }
+    #study-task-list li { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
+    #study-task-list label { display: flex; align-items: center; gap: 8px; flex: 1; margin: 0; overflow-wrap: anywhere; }
+    #study-task-list input, #study-settings input { width: auto; accent-color: var(--accent); }
+    #study-task-list input:checked + span { text-decoration: line-through; }
+    #study-task-form { margin-top: 6px; }
+    #study-settings { margin: 16px 0; }
+    #study-fullscreen[open] { width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; border-radius: 0; display: grid; place-content: center; text-align: center; gap: 18px; }
+    #study-fullscreen-clock { font-size: clamp(68px, 22vw, 220px); line-height: 1; }
+    #study-fullscreen button { justify-self: center; }
+
     /* ── MESSAGES ── */
     .messages-wrap {
       flex: 1;
@@ -535,6 +553,29 @@
     </div>
   </div>
 
+  <section id="study-panel" aria-label="Study tools" hidden>
+    <div class="study-toolbar" id="study-timer" hidden>
+      <span class="study-clock" id="study-clock" role="timer"></span>
+      <span class="hint" id="study-phase"></span>
+      <select id="study-preset" aria-label="Timer preset">
+        <option value="focus-25">25 min focus</option><option value="focus-50">50 min focus</option>
+        <option value="break-5">5 min break</option><option value="break-10">10 min break</option>
+      </select>
+      <button class="btn btn-ghost" id="study-start" type="button">Start</button>
+      <button class="btn btn-ghost" id="study-pause" type="button" hidden>Pause</button>
+      <button class="btn btn-ghost" id="study-resume" type="button" hidden>Resume</button>
+      <button class="btn btn-ghost" id="study-reset" type="button" hidden>Reset</button>
+      <button class="btn btn-ghost" id="study-expand" type="button">Full screen</button>
+    </div>
+    <details id="study-tasks" hidden>
+      <summary id="study-task-summary">Study checklist</summary>
+      <ul id="study-task-list"></ul>
+      <form class="study-toolbar" id="study-task-form">
+        <input id="study-task-input" aria-label="New study task" placeholder="Add a task" maxlength="100" required>
+        <button class="btn btn-ghost" type="submit">Add</button>
+      </form>
+    </details>
+  </section>
   <div class="chat-body">
     <div class="messages-wrap">
       <div id="messages" aria-label="Chat messages" tabindex="0">
@@ -561,6 +602,14 @@
 
 <dialog id="settings-dialog" aria-labelledby="settings-title">
   <h2 id="settings-title">Settings</h2>
+  <div id="study-settings" hidden>
+    <label><input type="checkbox" data-study-setting="enabled"> Study mode for this room</label>
+    <div id="study-feature-settings" hidden>
+      <label><input type="checkbox" data-study-setting="timerEnabled"> Shared study timer</label>
+      <label><input type="checkbox" data-study-setting="tasksEnabled"> Shared checklist</label>
+    </div>
+    <p class="hint" id="study-settings-status" role="status"></p>
+  </div>
   <p class="hint form-group">When I return to a room</p>
   <label><input type="radio" name="history-mode" value="all"> Show all available messages</label>
   <label><input type="radio" name="history-mode" value="new"> Show new messages first. Scroll up for earlier messages.</label>
@@ -574,6 +623,13 @@
   <form method="dialog"><button class="btn btn-ghost">Done</button></form>
 </dialog>
 
+<dialog id="study-fullscreen" aria-labelledby="study-fullscreen-phase">
+  <h2 id="study-fullscreen-phase">Study timer</h2>
+  <div class="study-clock" id="study-fullscreen-clock" role="timer"></div>
+  <form method="dialog"><button class="btn btn-ghost">Exit full screen</button></form>
+</dialog>
+
+<script src="/study.js"></script>
 <script>
   // ── State ──────────────────────────────────────────────────
   let ws = null
@@ -636,6 +692,11 @@
   const signedInName = document.getElementById('signed-in-name')
   const logoutBtn = document.getElementById('logout-btn')
   const settingsDialog = document.getElementById('settings-dialog')
+  const studyPanel = new StudyPanel((action) => {
+    if (!joined || ws?.readyState !== WebSocket.OPEN) return false
+    ws.send(JSON.stringify({ type: 'study', action }))
+    return true
+  })
   const historyModes = settingsDialog.querySelectorAll('input[name="history-mode"]')
   const notificationModes = settingsDialog.querySelectorAll('input[name="notification-mode"]')
   const notificationDisplayGroup = document.getElementById('notification-display-settings')
@@ -1015,6 +1076,7 @@
       if (ws !== socket) return
       ws = null
       joined = false
+      studyPanel.sync(null)
       resetTyping()
       notificationsPending = false
       renderNotifications()
@@ -1039,6 +1101,7 @@
   function handleMessage(msg) {
     switch (msg.type) {
       case 'joined': {
+        studyPanel.sync(msg.study, msg.serverTime)
         myUserId = msg.userId
         myAuthorId = msg.authorId
         legacyAuthorId = msg.legacyAuthorId
@@ -1067,6 +1130,10 @@
         showHistory(msg.history)
         break
       }
+
+      case 'study-updated':
+        studyPanel.sync(msg.study, msg.serverTime)
+        break
 
       case 'user-joined': {
         members[msg.userId] = { userId: msg.userId, username: msg.username, meta: msg.meta }
@@ -1139,6 +1206,7 @@
       }
 
       case 'error': {
+        if (msg.code === 'STUDY_ACTION_REJECTED' || msg.code === 'STORAGE_ERROR') studyPanel.showError(msg.message)
         notificationsPending = false
         renderNotifications()
         if (!joined) {
@@ -1167,6 +1235,7 @@
   }
 
   function switchToJoin() {
+    studyPanel.sync(null)
     chatScreen.style.display = 'none'
     joinScreen.hidden = !account
     myUserId = null

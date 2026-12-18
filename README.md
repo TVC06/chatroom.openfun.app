@@ -10,6 +10,7 @@ A lightweight, self-hosted WebSocket chatroom service designed to be shared acro
 - **User metadata** — attach arbitrary key-value data per user (avatar, color, position, …)
 - **Message history** — messages stay for seven days unless a room member clears the chat
 - **Message status** — checkmarks show when the server saves a message, when another account receives it, and when it appears in an active chat
+- **Study rooms** — members can enable a synchronized focus and break timer and a shared checklist for their room. The timer also has a full-screen view.
 - **Accounts** — sign in once to use the same name and recognize your own messages across devices
 - **Browser chat** — reconnects while the tab stays open, offers quick access to recent rooms and includes an emoji picker
 - **History preference** — show all available messages when returning, or start at new messages and scroll up for earlier ones
