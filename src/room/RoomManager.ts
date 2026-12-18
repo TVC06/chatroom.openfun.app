@@ -2,7 +2,8 @@ import bcrypt from 'bcryptjs'
 import { config } from '../config.js'
 import type { ErrorCode, RoomInfo } from '../types.js'
 import { Room } from './Room.js'
-import { RoomStore } from './RoomStore.js'
+import { RoomStore, type RoomSnapshot } from './RoomStore.js'
+import type { StudyPhase } from './Study.js'
 
 export type GetOrCreateResult =
   | { ok: true; room: Room }
@@ -12,10 +13,11 @@ export class RoomManager {
   private static instance: RoomManager
   private readonly rooms: Map<string, Room> = new Map()
   private readonly store = new RoomStore(config.DATA_DIR)
+  private onStudyComplete?: (room: string, phase: StudyPhase, recipients: Set<string>) => void
 
   private constructor() {
     for (const snapshot of this.store.load()) {
-      this.rooms.set(snapshot.name, new Room(snapshot, this.store))
+      this.add(snapshot)
     }
     this.expireHistory()
     setInterval(() => this.expireHistory(), 60_000).unref()
@@ -58,9 +60,25 @@ export class RoomManager {
       history: [],
     }
     this.store.save(snapshot)
-    const room = new Room(snapshot, this.store)
-    this.rooms.set(normalized, room)
+    const room = this.add(snapshot)
     return { ok: true, room }
+  }
+
+  startStudyTimers(callback: NonNullable<RoomManager['onStudyComplete']>): NodeJS.Timeout {
+    this.onStudyComplete = callback
+    return setInterval(() => {
+      const now = Date.now()
+      for (const room of this.rooms.values()) {
+        try { room.completeStudyTimer(now) }
+        catch (error) { console.error(`Could not complete the study timer for ${room.name}`, error) }
+      }
+    }, 500).unref()
+  }
+
+  private add(snapshot: RoomSnapshot): Room {
+    const room = new Room(snapshot, this.store, (name, phase, recipients) => this.onStudyComplete?.(name, phase, recipients))
+    this.rooms.set(snapshot.name, room)
+    return room
   }
 
   get(name: string): Room | undefined {

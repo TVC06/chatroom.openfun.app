@@ -8,6 +8,8 @@ export class User {
   meta: Record<string, unknown>
   readonly ws: WebSocket
   roomName: string | null = null
+  browserAuthorId?: string
+  studyDnd = false
 
   constructor(ws: WebSocket) {
     this.userId = uuidv4()

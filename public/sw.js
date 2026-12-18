@@ -6,9 +6,15 @@ self.addEventListener('install', (event) => {
 })
 
 self.addEventListener('push', (event) => {
-  const { room } = event.data?.json() || {}
+  const { room, kind, phase } = event.data?.json() || {}
   if (typeof room !== 'string' || !/^[a-z0-9-]{1,64}$/.test(room)) return
   event.waitUntil((async () => {
+    if (kind === 'study-timer') {
+      await self.registration.showNotification(`${phase === 'break' ? 'Break' : 'Focus'} timer finished`, {
+        body: `#${room}`, silent: true, data: { room },
+      })
+      return
+    }
     let mode
     try {
       const cache = await caches.open(notificationSettingsCache)

@@ -241,7 +241,12 @@
     #study-panel > * + * { margin-top: 8px; }
     .study-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .study-clock { color: var(--text); font-weight: 700; font-size: 21px; font-variant-numeric: tabular-nums; }
-    #study-preset, #study-task-input { width: auto; min-width: 0; }
+    #study-timer { justify-content: center; }
+    #study-timer-heading { flex-basis: 100%; text-align: center; }
+    #study-clock { font-size: clamp(24px, 5vw, 42px); }
+    #study-timer-form { justify-content: center; }
+    #study-mode, #study-minutes, #study-task-input { width: auto; min-width: 0; }
+    #study-minutes { width: 7em; }
     #study-task-input { flex: 1; }
     #study-tasks summary { cursor: pointer; color: var(--text-muted); padding: 4px 0; }
     #study-task-list { list-style: none; max-height: min(20vh, 150px); overflow: auto; }
@@ -252,8 +257,27 @@
     #study-task-form { margin-top: 6px; }
     #study-settings { margin: 16px 0; }
     #study-fullscreen[open] { width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; border-radius: 0; display: grid; place-content: center; text-align: center; gap: 18px; }
-    #study-fullscreen-clock { font-size: clamp(68px, 22vw, 220px); line-height: 1; }
-    #study-fullscreen button { justify-self: center; }
+    #study-fullscreen-clock { font-size: clamp(54px, min(22vw, 27dvh), 220px); line-height: 1; }
+    #study-fullscreen-chat {
+      position: absolute;
+      bottom: max(8px, env(safe-area-inset-bottom));
+      left: max(8px, env(safe-area-inset-left));
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      width: min(270px, calc(100vw - 16px));
+      text-align: left;
+      font-size: 12px;
+    }
+    #study-preview { width: 100%; margin-bottom: 4px; background: var(--surface2); border: 1px solid var(--border); border-radius: 7px; padding: 5px; }
+    #study-preview-messages { display: grid; gap: 3px; margin: 3px 0; max-height: min(22vh, 105px); overflow: auto; }
+    .study-preview-message { overflow-wrap: anywhere; max-height: 3em; overflow-y: auto; line-height: 1.4; }
+    #study-reply-form { display: flex; gap: 3px; }
+    #study-reply { min-width: 0; flex: 1; width: auto; padding: 3px 6px; font-size: 12px; }
+    #study-fullscreen-chat button { padding: 2px 6px; font-size: 11px; }
+    #study-preview-close { float: right; }
+    #study-dnd[aria-pressed="true"] { color: var(--text); border-color: var(--accent); }
+    #study-finished, #study-fullscreen-finished { text-align: center; }
 
     /* ── MESSAGES ── */
     .messages-wrap {
@@ -555,13 +579,16 @@
 
   <section id="study-panel" aria-label="Study tools" hidden>
     <div class="study-toolbar" id="study-timer" hidden>
-      <span class="study-clock" id="study-clock" role="timer"></span>
-      <span class="hint" id="study-phase"></span>
-      <select id="study-preset" aria-label="Timer preset">
-        <option value="focus-25">25 min focus</option><option value="focus-50">50 min focus</option>
-        <option value="break-5">5 min break</option><option value="break-10">10 min break</option>
-      </select>
-      <button class="btn btn-ghost" id="study-start" type="button">Start</button>
+      <div id="study-timer-heading">
+        <div class="study-clock" id="study-clock" role="timer"></div>
+        <div class="hint" id="study-phase"></div>
+        <div class="hint" id="study-finished" role="status" hidden></div>
+      </div>
+      <form class="study-toolbar" id="study-timer-form">
+        <select id="study-mode" aria-label="Timer type"><option value="focus">Focus</option><option value="break">Break</option></select>
+        <input id="study-minutes" type="number" min="1" max="720" step="1" value="25" required aria-label="Minutes">
+        <button class="btn btn-ghost" id="study-start" type="submit">Start</button>
+      </form>
       <button class="btn btn-ghost" id="study-pause" type="button" hidden>Pause</button>
       <button class="btn btn-ghost" id="study-resume" type="button" hidden>Resume</button>
       <button class="btn btn-ghost" id="study-reset" type="button" hidden>Reset</button>
@@ -626,7 +653,19 @@
 <dialog id="study-fullscreen" aria-labelledby="study-fullscreen-phase">
   <h2 id="study-fullscreen-phase">Study timer</h2>
   <div class="study-clock" id="study-fullscreen-clock" role="timer"></div>
+  <div class="hint" id="study-fullscreen-finished" role="status" hidden></div>
   <form method="dialog"><button class="btn btn-ghost">Exit full screen</button></form>
+  <div id="study-fullscreen-chat">
+    <section id="study-preview" aria-label="Chat preview">
+      <button class="btn btn-ghost" id="study-preview-close" type="button" aria-label="Hide chat preview">×</button>
+      <div id="study-preview-messages" aria-label="New messages"></div>
+      <form id="study-reply-form">
+        <input id="study-reply" aria-label="Reply to chat" placeholder="Reply…" autocomplete="off" required>
+        <button class="btn btn-ghost" type="submit" aria-label="Send reply">↑</button>
+      </form>
+    </section>
+    <button class="btn btn-ghost" id="study-dnd" type="button" aria-pressed="false" title="Do not disturb">DND</button>
+  </div>
 </dialog>
 
 <script src="/study.js"></script>
@@ -692,11 +731,15 @@
   const signedInName = document.getElementById('signed-in-name')
   const logoutBtn = document.getElementById('logout-btn')
   const settingsDialog = document.getElementById('settings-dialog')
-  const studyPanel = new StudyPanel((action) => {
+  const studyPanel = new StudyPanel((message) => {
     if (!joined || ws?.readyState !== WebSocket.OPEN) return false
-    ws.send(JSON.stringify({ type: 'study', action }))
+    ws.send(JSON.stringify(message))
     return true
-  })
+  }, (text) => {
+    if (!send(text)) return false
+    stopTyping()
+    return true
+  }, (text) => noteTyping(text), scheduleReadCheck)
   const historyModes = settingsDialog.querySelectorAll('input[name="history-mode"]')
   const notificationModes = settingsDialog.querySelectorAll('input[name="notification-mode"]')
   const notificationDisplayGroup = document.getElementById('notification-display-settings')
@@ -882,11 +925,17 @@
     if (stickToBottom) scrollBottom()
   }
 
+  function isOwnMessage({ userId, authorId }) {
+    return userId === myUserId || Boolean(authorId && (authorId === myAuthorId || authorId === legacyAuthorId))
+  }
+
+  function displayMessage(payload) {
+    return typeof payload === 'string' ? payload : (payload?.text ?? JSON.stringify(payload))
+  }
+
   function appendMsg({ id, userId, authorId, username, payload, timestamp: ts, receipt }, container = chatMessages) {
-    const isOwn = userId === myUserId || Boolean(authorId && (authorId === myAuthorId || authorId === legacyAuthorId))
-    const text = typeof payload === 'string'
-      ? payload
-      : (payload?.text ?? JSON.stringify(payload))
+    const isOwn = isOwnMessage({ userId, authorId })
+    const text = displayMessage(payload)
 
     const wrapper = document.createElement('div')
     wrapper.className = `msg ${isOwn ? 'own' : 'other'}`
@@ -942,9 +991,11 @@
     readFrame = requestAnimationFrame(() => {
       readFrame = null
       if (!joined || settingsDialog.open || document.visibilityState !== 'visible' || !document.hasFocus()) return
-      const viewport = messages.getBoundingClientRect()
-      const visible = [...messages.querySelectorAll('[data-unread]')].filter((element) => {
-        const bounds = element.querySelector('.msg-bubble').getBoundingClientRect()
+      const view = studyPanel.fullscreen.open ? studyPanel.previewViewport() : messages
+      if (!view) return
+      const viewport = view.getBoundingClientRect()
+      const visible = [...view.querySelectorAll('[data-unread]')].filter((element) => {
+        const bounds = (element.querySelector('.msg-bubble') ?? element).getBoundingClientRect()
         const overlap = Math.min(bounds.bottom, viewport.bottom) - Math.max(bounds.top, viewport.top)
         return bounds.height > 0 && overlap >= Math.min(bounds.height, 24)
       })
@@ -976,8 +1027,8 @@
     lastTypingAt = null
   }
 
-  function noteTyping() {
-    if (!joined || ws?.readyState !== WebSocket.OPEN || !msgInput.value.trim()) {
+  function noteTyping(value = msgInput.value) {
+    if (!joined || ws?.readyState !== WebSocket.OPEN || !value.trim()) {
       stopTyping()
       return
     }
@@ -1135,6 +1186,10 @@
         studyPanel.sync(msg.study, msg.serverTime)
         break
 
+      case 'study-timer-finished':
+        studyPanel.finish(msg.phase)
+        break
+
       case 'user-joined': {
         members[msg.userId] = { userId: msg.userId, username: msg.username, meta: msg.meta }
         renderMembers()
@@ -1160,6 +1215,7 @@
       case 'say': {
         const stickToBottom = nearBottom()
         appendMsg(msg)
+        studyPanel.addPreview(msg, displayMessage(msg.payload), isOwnMessage(msg))
         rememberLatest(msg)
         if (stickToBottom || msg.userId === myUserId) scrollBottom()
         acknowledgeDelivery()
@@ -1177,6 +1233,7 @@
 
       case 'history-cleared':
         resetHistory()
+        studyPanel.clearPreviews()
         appendSysMsg('Chat history was cleared.')
         break
 

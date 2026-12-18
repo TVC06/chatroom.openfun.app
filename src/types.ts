@@ -1,6 +1,6 @@
 import type { PushSubscription } from 'web-push'
 import { isPushEndpoint } from './push/RoomPush.js'
-import { parseStudyAction, type StudyAction, type StudyState } from './room/Study.js'
+import { parseStudyAction, type StudyAction, type StudyPhase, type StudyState } from './room/Study.js'
 
 // ============================================================
 // Shared types
@@ -65,6 +65,7 @@ export type ClientMessage = JoinMessage | SayMessage | SetMetaMessage
   | { type: 'clear-history' }
   | { type: 'typing'; active: boolean }
   | { type: 'study'; action: StudyAction }
+  | { type: 'study-dnd'; active: boolean }
   | { type: 'ack-messages'; stage: ReceiptStage; ids: string[] }
   | { type: 'set-notifications'; subscription: PushSubscription | null }
 
@@ -140,6 +141,7 @@ export type ServerMessage =
   | ({ type: 'typing'; active: boolean } & TypingUser)
   | { type: 'message-receipts'; receipts: MessageReceipt[] }
   | { type: 'study-updated'; study: StudyState; serverTime: number }
+  | { type: 'study-timer-finished'; phase: StudyPhase }
   | { type: 'notifications-updated'; enabled: boolean }
 
 // ============================================================
@@ -188,6 +190,7 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     const action = parseStudyAction(parsed.action)
     return action ? { type, action } : null
   }
+  if (type === 'study-dnd' && typeof parsed.active === 'boolean') return { type, active: parsed.active }
 
   if (type === 'ack-messages') {
     const { stage, ids } = parsed

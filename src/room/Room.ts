@@ -3,13 +3,14 @@ import { config } from '../config.js'
 import type { HistoryEntry, MessageReceipt, ReceiptStage, RoomInfo, ServerMessage, TypingUser, UserInfo } from '../types.js'
 import { User } from '../user/User.js'
 import type { RoomSnapshot, RoomStore } from './RoomStore.js'
-import { defaultStudy, updateStudy, type StudyAction, type StudyState } from './Study.js'
+import { defaultStudy, updateStudy, type StudyAction, type StudyPhase, type StudyState } from './Study.js'
 
 export class Room {
   private readonly members: Map<string, User> = new Map()
   private readonly typing = new Map<string, ReturnType<typeof setTimeout>>()
 
-  constructor(private snapshot: RoomSnapshot, private readonly store: RoomStore) {}
+  constructor(private snapshot: RoomSnapshot, private readonly store: RoomStore,
+    private readonly onStudyComplete: (room: string, phase: StudyPhase, recipients: Set<string>) => void) {}
 
   get name(): string {
     return this.snapshot.name
@@ -91,8 +92,30 @@ export class Room {
     return this.snapshot.study ?? defaultStudy
   }
 
+  studyBrowsers(mutedOnly = false): Set<string> {
+    const browsers = new Set<string>()
+    for (const user of this.members.values()) {
+      if (user.browserAuthorId && (!mutedOnly || (this.study.enabled && this.study.timerEnabled && user.studyDnd))) {
+        browsers.add(user.browserAuthorId)
+      }
+    }
+    return browsers
+  }
+
+  completeStudyTimer(now: number): void {
+    const before = this.study
+    const timer = before.timer
+    if (!before.enabled || !before.timerEnabled || !timer?.endsAt || timer.endsAt > now) return
+    const study = { ...before, timer: { ...timer, remainingMs: 0, endsAt: null } }
+    this.save({ ...this.snapshot, study })
+    this.broadcastAll({ type: 'study-updated', study, serverTime: now })
+    this.broadcastAll({ type: 'study-timer-finished', phase: timer.phase })
+    if (now - timer.endsAt < 120_000) this.onStudyComplete(this.name, timer.phase, this.studyBrowsers())
+  }
+
   applyStudy(action: StudyAction): string | undefined {
     const now = Date.now()
+    this.completeStudyTimer(now)
     const study = updateStudy(this.study, action, now)
     if (typeof study === 'string') return study
     if (study !== this.study) this.save({ ...this.snapshot, study })

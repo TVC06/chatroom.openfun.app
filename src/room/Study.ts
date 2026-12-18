@@ -1,17 +1,10 @@
 import { randomUUID } from 'node:crypto'
 
-const presets = {
-  'focus-25': { phase: 'focus', minutes: 25 },
-  'focus-50': { phase: 'focus', minutes: 50 },
-  'break-5': { phase: 'break', minutes: 5 },
-  'break-10': { phase: 'break', minutes: 10 },
-} as const
-
 type Setting = 'enabled' | 'timerEnabled' | 'tasksEnabled'
-type Preset = keyof typeof presets
+export type StudyPhase = 'focus' | 'break'
 
 interface StudyTimer {
-  phase: 'focus' | 'break'
+  phase: StudyPhase
   remainingMs: number
   endsAt: number | null
 }
@@ -36,7 +29,7 @@ export const defaultStudy: StudyState = {
 
 export type StudyAction =
   | { kind: 'configure'; setting: Setting; enabled: boolean }
-  | { kind: 'start'; preset: Preset }
+  | { kind: 'start'; phase: StudyPhase; minutes: number }
   | { kind: 'pause' | 'resume' | 'reset' }
   | { kind: 'add-task'; text: string }
   | { kind: 'set-task'; id: string; done: boolean }
@@ -45,10 +38,15 @@ export type StudyAction =
 export function parseStudyAction(value: unknown): StudyAction | null {
   if (!value || typeof value !== 'object' || !('kind' in value)) return null
   const action = value as Record<string, unknown>
-  const { kind, setting, enabled, preset, text, id, done } = action
+  const { kind, setting, enabled, phase, minutes, text, id, done } = action
   if (kind === 'configure' && (setting === 'enabled' || setting === 'timerEnabled' || setting === 'tasksEnabled') &&
       typeof enabled === 'boolean') return { kind, setting, enabled }
-  if (kind === 'start' && typeof preset === 'string' && Object.hasOwn(presets, preset)) return { kind, preset: preset as Preset }
+  if (kind === 'start' && (phase === 'focus' || phase === 'break') && typeof minutes === 'number' &&
+      Number.isInteger(minutes) && minutes >= 1 && minutes <= 720) return { kind, phase, minutes }
+  if (kind === 'start' && typeof action.preset === 'string') {
+    const preset = /^(focus)-(25|50)$|^(break)-(5|10)$/.exec(action.preset)
+    if (preset) return { kind, phase: preset[1] ? 'focus' : 'break', minutes: Number(preset[2] ?? preset[4]) }
+  }
   if (kind === 'pause' || kind === 'resume' || kind === 'reset') return { kind }
   if (kind === 'add-task' && typeof text === 'string' && text.trim().length > 0 && text.trim().length <= 100) {
     return { kind, text: text.trim() }
@@ -93,7 +91,7 @@ export function updateStudy(state: StudyState, action: StudyAction, now: number)
       if (action.kind === 'start') {
         const remaining = timer && (timer.endsAt === null ? timer.remainingMs : timer.endsAt - now)
         if (remaining && remaining > 0) return 'Reset the current timer before starting a new one.'
-        const { phase, minutes } = presets[action.preset]
+        const { phase, minutes } = action
         const remainingMs = minutes * 60_000
         return { ...state, timer: { phase, remainingMs, endsAt: now + remainingMs } }
       }

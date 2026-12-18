@@ -2,6 +2,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import webPush, { type PushSubscription, type VapidKeys } from 'web-push'
 import { config } from '../config.js'
+import type { StudyPhase } from '../room/Study.js'
 
 interface RoomSubscription {
   room: string
@@ -56,11 +57,19 @@ export class RoomPush {
     this.subscriptions = entries
   }
 
-  notify(room: string, senderId?: string): void {
-    const options = { TTL: 3600, timeout: 5000, vapidDetails: { subject: config.PUSH_SUBJECT, ...this.keys } }
-    const payload = JSON.stringify({ room })
+  notify(room: string, senderId: string | undefined, muted: Set<string>): void {
+    this.publish(room, { room }, 3600, (id) => id !== senderId && !muted.has(id))
+  }
+
+  notifyStudy(room: string, phase: StudyPhase, recipients: Set<string>): void {
+    if (recipients.size) this.publish(room, { room, kind: 'study-timer', phase }, 120, (id) => recipients.has(id))
+  }
+
+  private publish(room: string, data: object, ttl: number, includes: (id: string) => boolean): void {
+    const options = { TTL: ttl, timeout: 5000, vapidDetails: { subject: config.PUSH_SUBJECT, ...this.keys } }
+    const payload = JSON.stringify(data)
     for (const entry of this.subscriptions) {
-      if (entry.room !== room || entry.authorId === senderId || !isPushEndpoint(entry.subscription.endpoint)) continue
+      if (entry.room !== room || !includes(entry.authorId) || !isPushEndpoint(entry.subscription.endpoint)) continue
       void webPush.sendNotification(entry.subscription, payload, options).catch((error: unknown) => {
         const status = (error as { statusCode?: number }).statusCode
         if ((status === 404 || status === 410) && this.subscriptions.includes(entry)) {

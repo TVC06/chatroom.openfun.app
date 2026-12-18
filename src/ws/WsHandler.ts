@@ -50,6 +50,11 @@ export class WsHandler {
           }
           break
         }
+        case 'study-dnd': {
+          const room = this.user.roomName && this.roomManager.get(this.user.roomName)
+          if (room) this.user.studyDnd = msg.active && room.study.enabled && room.study.timerEnabled
+          break
+        }
         case 'set-meta':
           this.handleSetMeta(msg.meta)
           break
@@ -125,6 +130,7 @@ export class WsHandler {
       ? createHash('sha256').update(`${room.name}:${browserToken}`).digest('hex')
       : undefined
     this.user.username = this.account.username
+    this.user.browserAuthorId = this.browserAuthorId
     this.user.meta = initialMeta ?? {}
     room.addMember(this.user)
 
@@ -182,7 +188,7 @@ export class WsHandler {
     room.broadcastAll(sayMsg)
     if (typeof payload === 'string' || (payload && typeof payload === 'object' &&
         'type' in payload && payload.type === 'chat' && 'text' in payload && typeof payload.text === 'string')) {
-      this.push.notify(room.name, this.browserAuthorId)
+      this.push.notify(room.name, this.browserAuthorId, room.studyBrowsers(true))
     }
   }
 
