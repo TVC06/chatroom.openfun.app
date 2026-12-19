@@ -84,7 +84,7 @@ All messages are JSON objects with a `type` field.
 
 Send `{"type":"typing","active":true}` while composing, and `active:false` when typing stops. The room broadcasts state changes with the member's `userId` and `username`. Typing state expires after six seconds without an update. `joined.typing` lists members who are currently typing.
 
-`joined.study` contains the room's study settings, timer and checklist. Send a `study` message with an `action`, for example `{"type":"study","action":{"kind":"start","phase":"focus","minutes":35}}`. Phases are `focus` and `break`, with whole-minute durations from 1 to 720. Room updates broadcast `study-updated` with `study` and `serverTime` in Unix milliseconds. A running timer uses an absolute `endsAt` from that clock. At completion the room broadcasts `study-timer-finished` with the completed `phase`. `{"type":"study-dnd","active":true}` mutes ordinary chat push messages for that browser while it remains connected in the study room.
+`joined.study` contains the room's study settings, timer, recent durations and checklist. Send a `study` message with an `action`, for example `{"type":"study","action":{"kind":"start","phase":"focus","seconds":2100}}`. Phases are `focus` and `break`, with durations from 1 to 43,200 seconds. The older `minutes` field also accepts whole-minute durations from 1 to 720. Room updates broadcast `study-updated` with `study` and `serverTime` in Unix milliseconds. A running timer uses an absolute `endsAt` from that clock. At completion the room broadcasts `study-timer-finished` with the completed `phase`. `{"type":"study-dnd","active":true}` mutes ordinary chat push messages for that browser while it remains connected in the study room.
 
 ### `join`
 

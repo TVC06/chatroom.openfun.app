@@ -8,7 +8,10 @@ class StudyPanel {
     this.fullscreen = this.get('fullscreen')
     this.mode = this.get('mode')
     this.minutes = this.get('minutes')
-    this.durations = { focus: 25, break: 5 }
+    this.clock = this.get('clock')
+    this.menu = this.get('timer-menu')
+    this.phase = 'focus'
+    this.durations = { focus: 25 * 60, break: 5 * 60 }
     this.dnd = false
     this.preview = this.get('preview')
     this.previewMessages = this.get('preview-messages')
@@ -23,21 +26,49 @@ class StudyPanel {
       })
     }
     for (const kind of ['pause', 'resume', 'reset']) {
-      this.get(kind).addEventListener('click', () => this.action({ kind }))
+      this.get(kind).addEventListener('click', () => {
+        if (this.action({ kind }) && kind === 'reset') this.menu.open = false
+      })
     }
     this.get('timer-form').addEventListener('submit', (event) => {
       event.preventDefault()
-      if (this.minutes.checkValidity()) this.action({ kind: 'start', phase: this.mode.value, minutes: this.minutes.valueAsNumber })
+      if (this.locked) return
+      if (!this.minutes.checkValidity()) {
+        this.menu.open = true
+        this.minutes.reportValidity()
+        return
+      }
+      if (this.clock.reportValidity() && this.action({ kind: 'start', phase: this.phase, seconds: this.durations[this.phase] })) {
+        this.menu.open = false
+      }
     })
     this.mode.addEventListener('change', () => {
-      this.minutes.value = this.durations[this.mode.value]
-      this.renderTimer()
+      this.selectDuration(this.mode.value, this.durations[this.mode.value])
     })
-    this.minutes.addEventListener('input', () => {
-      if (this.minutes.checkValidity()) this.durations[this.mode.value] = this.minutes.valueAsNumber
-      this.renderTimer()
+    for (const field of [this.clock, this.minutes]) {
+      field.addEventListener('focus', () => { if (!this.locked) field.select() })
+      field.addEventListener('input', () => this.editDuration(field))
+      field.addEventListener('blur', () => this.renderTimer())
+      field.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' && !this.locked) {
+          event.preventDefault()
+          if (field.reportValidity()) field.blur()
+        } else if (event.key === 'Escape') {
+          field.setCustomValidity('')
+          field.blur()
+        }
+      })
+    }
+    document.addEventListener('click', (event) => {
+      if (this.menu.open && !this.menu.contains(event.target)) this.menu.open = false
+    })
+    this.menu.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return
+      this.menu.open = false
+      this.menu.querySelector('summary').focus()
     })
     this.get('expand').addEventListener('click', () => {
+      this.menu.open = false
       this.preview.hidden = this.dnd
       this.fullscreen.showModal()
       if (this.fullscreen.requestFullscreen) void this.fullscreen.requestFullscreen().catch(() => {})
@@ -85,6 +116,47 @@ class StudyPanel {
 
   action(action) {
     return this.send({ type: 'study', action })
+  }
+
+  formatTime(seconds) {
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+  }
+
+  selectDuration(phase, seconds) {
+    this.phase = phase
+    this.durations[phase] = seconds
+    this.editingNext = true
+    this.clock.setCustomValidity('')
+    this.minutes.setCustomValidity('')
+    this.renderTimer()
+  }
+
+  editDuration(field) {
+    if (this.locked) return
+    const match = /^(\d{1,3})(?::([0-5]\d))?$/.exec(field.value.trim())
+    const seconds = match ? Number(match[1]) * 60 + Number(match[2] ?? 0) : 0
+    if (seconds < 1 || seconds > 43_200) {
+      field.setCustomValidity('Enter minutes or M:SS, between 0:01 and 720:00.')
+      return
+    }
+    this.selectDuration(this.phase, seconds)
+  }
+
+  renderRecentDurations() {
+    const durations = this.state?.recentDurations ?? []
+    const version = JSON.stringify(durations)
+    if (this.recentVersion === version) return
+    this.recentVersion = version
+    const list = this.get('recent-durations')
+    const buttons = durations.map(({ phase, seconds }) => {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.className = 'btn btn-ghost'
+      button.textContent = `${this.formatTime(seconds)} ${phase === 'focus' ? 'Focus' : 'Break'}`
+      button.addEventListener('click', () => this.selectDuration(phase, seconds))
+      return button
+    })
+    list.replaceChildren(...(buttons.length ? buttons : ['No recent timers']))
   }
 
   setDnd(active) {
@@ -147,6 +219,7 @@ class StudyPanel {
     this.get('timer').hidden = !showTimer
     this.get('tasks').hidden = !showTasks
     if (!showTimer) {
+      this.menu.open = false
       this.setDnd(false)
       if (this.fullscreen.open) this.fullscreen.close()
     }
@@ -159,6 +232,7 @@ class StudyPanel {
       this.get('task-input').value = ''
     }
     clearInterval(this.interval)
+    this.renderRecentDurations()
     if (showTimer && this.renderTimer()) this.interval = setInterval(() => this.renderTimer(), 250)
     this.renderTasks(state?.tasks ?? [])
   }
@@ -178,25 +252,35 @@ class StudyPanel {
   renderTimer() {
     const timer = this.state?.timer
     const estimatedNow = this.serverTime + performance.now() - this.receivedAt
-    const ms = timer ? (timer.endsAt === null ? timer.remainingMs : timer.endsAt - estimatedNow) :
-      this.durations[this.mode.value] * 60_000
-    const seconds = Math.max(0, Math.ceil(ms / 1000))
-    const display = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
-    const running = Boolean(timer?.endsAt && seconds > 0)
-    const paused = Boolean(timer && timer.endsAt === null && seconds > 0)
-    const phase = timer ? `${timer.phase === 'focus' ? 'Focus' : 'Break'}${seconds === 0 ? ' complete' : paused ? ' paused' : ''}` : 'Ready'
-    for (const name of ['clock', 'fullscreen-clock']) {
-      const clock = this.get(name)
-      if (clock.textContent !== display) clock.textContent = display
+    const remaining = timer ? Math.max(0, Math.ceil((timer.endsAt === null ? timer.remainingMs : timer.endsAt - estimatedNow) / 1000)) : 0
+    const running = Boolean(timer?.endsAt && remaining > 0)
+    const paused = Boolean(timer && timer.endsAt === null && remaining > 0)
+    this.locked = running || paused
+    if (this.locked) this.editingNext = false
+    const showCountdown = timer && (this.locked || !this.editingNext)
+    const display = this.formatTime(showCountdown ? remaining : this.durations[this.phase])
+    const phase = showCountdown ? `${timer.phase === 'focus' ? 'Focus' : 'Break'}${remaining === 0 ? ' complete' : paused ? ' paused' : ''}` : 'Ready'
+    this.clock.readOnly = this.locked
+    this.mode.disabled = this.minutes.disabled = this.locked
+    this.mode.value = this.locked ? timer.phase : this.phase
+    if (this.locked) {
+      this.clock.setCustomValidity('')
+      this.minutes.setCustomValidity('')
     }
+    if (this.locked || (document.activeElement !== this.clock && this.clock.validity.valid)) this.clock.value = display
+    if (this.locked || (document.activeElement !== this.minutes && this.minutes.validity.valid)) {
+      this.minutes.value = this.formatTime(this.locked ? remaining : this.durations[this.phase])
+    }
+    this.get('fullscreen-clock').textContent = display
     for (const name of ['phase', 'fullscreen-phase']) {
       const label = this.get(name)
       if (label.textContent !== phase) label.textContent = phase
     }
-    this.get('timer-form').hidden = running || paused
+    this.get('start').hidden = this.locked
     this.get('pause').hidden = !running
     this.get('resume').hidden = !paused
     this.get('reset').hidden = !timer
+    for (const button of this.get('recent-durations').querySelectorAll('button')) button.disabled = this.locked
     if (!running) clearInterval(this.interval)
     return running
   }

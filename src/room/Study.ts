@@ -3,6 +3,11 @@ import { randomUUID } from 'node:crypto'
 type Setting = 'enabled' | 'timerEnabled' | 'tasksEnabled'
 export type StudyPhase = 'focus' | 'break'
 
+interface StudyDuration {
+  phase: StudyPhase
+  seconds: number
+}
+
 interface StudyTimer {
   phase: StudyPhase
   remainingMs: number
@@ -21,6 +26,7 @@ export interface StudyState {
   tasksEnabled: boolean
   timer: StudyTimer | null
   tasks: StudyTask[]
+  recentDurations?: StudyDuration[]
 }
 
 export const defaultStudy: StudyState = {
@@ -29,7 +35,7 @@ export const defaultStudy: StudyState = {
 
 export type StudyAction =
   | { kind: 'configure'; setting: Setting; enabled: boolean }
-  | { kind: 'start'; phase: StudyPhase; minutes: number }
+  | ({ kind: 'start' } & StudyDuration)
   | { kind: 'pause' | 'resume' | 'reset' }
   | { kind: 'add-task'; text: string }
   | { kind: 'set-task'; id: string; done: boolean }
@@ -38,14 +44,18 @@ export type StudyAction =
 export function parseStudyAction(value: unknown): StudyAction | null {
   if (!value || typeof value !== 'object' || !('kind' in value)) return null
   const action = value as Record<string, unknown>
-  const { kind, setting, enabled, phase, minutes, text, id, done } = action
+  const { kind, setting, enabled, phase, minutes, seconds, text, id, done } = action
   if (kind === 'configure' && (setting === 'enabled' || setting === 'timerEnabled' || setting === 'tasksEnabled') &&
       typeof enabled === 'boolean') return { kind, setting, enabled }
-  if (kind === 'start' && (phase === 'focus' || phase === 'break') && typeof minutes === 'number' &&
-      Number.isInteger(minutes) && minutes >= 1 && minutes <= 720) return { kind, phase, minutes }
+  if (kind === 'start' && (phase === 'focus' || phase === 'break')) {
+    const duration = seconds ?? (typeof minutes === 'number' && Number.isInteger(minutes) ? minutes * 60 : null)
+    if (typeof duration === 'number' && Number.isInteger(duration) && duration >= 1 && duration <= 43_200) {
+      return { kind, phase, seconds: duration }
+    }
+  }
   if (kind === 'start' && typeof action.preset === 'string') {
     const preset = /^(focus)-(25|50)$|^(break)-(5|10)$/.exec(action.preset)
-    if (preset) return { kind, phase: preset[1] ? 'focus' : 'break', minutes: Number(preset[2] ?? preset[4]) }
+    if (preset) return { kind, phase: preset[1] ? 'focus' : 'break', seconds: Number(preset[2] ?? preset[4]) * 60 }
   }
   if (kind === 'pause' || kind === 'resume' || kind === 'reset') return { kind }
   if (kind === 'add-task' && typeof text === 'string' && text.trim().length > 0 && text.trim().length <= 100) {
@@ -91,9 +101,11 @@ export function updateStudy(state: StudyState, action: StudyAction, now: number)
       if (action.kind === 'start') {
         const remaining = timer && (timer.endsAt === null ? timer.remainingMs : timer.endsAt - now)
         if (remaining && remaining > 0) return 'Reset the current timer before starting a new one.'
-        const { phase, minutes } = action
-        const remainingMs = minutes * 60_000
-        return { ...state, timer: { phase, remainingMs, endsAt: now + remainingMs } }
+        const { phase, seconds } = action
+        const remainingMs = seconds * 1000
+        const recent = (state.recentDurations ?? []).filter((entry) => entry.phase !== phase || entry.seconds !== seconds)
+        return { ...state, recentDurations: [{ phase, seconds }, ...recent].slice(0, 6),
+          timer: { phase, remainingMs, endsAt: now + remainingMs } }
       }
       if (!timer) return state
       if (action.kind === 'reset') return { ...state, timer: null }

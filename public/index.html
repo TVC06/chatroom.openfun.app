@@ -237,14 +237,25 @@
       overflow: hidden;
     }
 
-    #study-panel { padding: 8px 20px; background: var(--surface); border-bottom: 1px solid var(--border); }
+    #study-panel { padding: 6px 20px; }
     #study-panel > * + * { margin-top: 8px; }
     .study-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
     .study-clock { color: var(--text); font-weight: 700; font-size: 21px; font-variant-numeric: tabular-nums; }
-    #study-timer { justify-content: center; }
-    #study-timer-heading { flex-basis: 100%; text-align: center; }
-    #study-clock { font-size: clamp(24px, 5vw, 42px); }
-    #study-timer-form { justify-content: center; }
+    #study-timer { display: grid; justify-items: center; gap: 4px; }
+    #study-timer-card, #study-timer-form { display: flex; align-items: center; gap: 5px; }
+    #study-timer-card { position: relative; width: fit-content; padding: 5px 7px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+    #study-clock { width: 6ch; min-width: 0; padding: 1px 0; background: transparent; border: 0; border-radius: 4px; text-align: center; font-family: inherit; font-size: 24px; font-weight: 700; line-height: 1.2; }
+    #study-clock:focus-visible { outline: 1px solid var(--accent); outline-offset: 1px; }
+    #study-clock[readonly] { cursor: default; }
+    #study-timer-card .btn { padding: 4px 8px; }
+    #study-timer-card .timer-icon { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; font-size: 16px; }
+    #study-timer-menu summary { list-style: none; cursor: pointer; }
+    #study-timer-menu summary::-webkit-details-marker { display: none; }
+    #study-timer-menu-panel { position: absolute; z-index: 3; top: calc(100% + 5px); right: 0; width: max(100%, 220px); padding: 10px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); }
+    #study-timer-menu-panel label { margin-top: 8px; }
+    #study-recent-durations { display: flex; flex-wrap: wrap; gap: 4px; margin: 5px 0 8px; }
+    .study-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .timer-expand-icon { width: 13px; height: 13px; background: linear-gradient(currentColor 0 0) top left / 5px 1.5px, linear-gradient(currentColor 0 0) top left / 1.5px 5px, linear-gradient(currentColor 0 0) top right / 5px 1.5px, linear-gradient(currentColor 0 0) top right / 1.5px 5px, linear-gradient(currentColor 0 0) bottom left / 5px 1.5px, linear-gradient(currentColor 0 0) bottom left / 1.5px 5px, linear-gradient(currentColor 0 0) bottom right / 5px 1.5px, linear-gradient(currentColor 0 0) bottom right / 1.5px 5px; background-repeat: no-repeat; }
     #study-mode, #study-minutes, #study-task-input { width: auto; min-width: 0; }
     #study-minutes { width: 7em; }
     #study-task-input { flex: 1; }
@@ -578,21 +589,30 @@
   </div>
 
   <section id="study-panel" aria-label="Study tools" hidden>
-    <div class="study-toolbar" id="study-timer" hidden>
-      <div id="study-timer-heading">
-        <div class="study-clock" id="study-clock" role="timer"></div>
-        <div class="hint" id="study-phase"></div>
-        <div class="hint" id="study-finished" role="status" hidden></div>
+    <div id="study-timer" hidden>
+      <div id="study-timer-card">
+        <form id="study-timer-form">
+          <input class="study-clock" id="study-clock" type="text" autocomplete="off" maxlength="6" aria-label="Timer duration" aria-describedby="study-phase">
+          <button class="btn btn-ghost" id="study-start" type="submit">Start</button>
+          <button class="btn btn-ghost" id="study-pause" type="button" hidden>Pause</button>
+          <button class="btn btn-ghost" id="study-resume" type="button" hidden>Resume</button>
+        </form>
+        <span class="study-sr-only" id="study-phase"></span>
+        <details id="study-timer-menu">
+          <summary class="btn btn-ghost timer-icon" aria-label="Timer settings" title="Timer settings">⚙︎</summary>
+          <div id="study-timer-menu-panel">
+            <label for="study-mode">Timer type</label>
+            <select id="study-mode"><option value="focus">Focus</option><option value="break">Break</option></select>
+            <label for="study-minutes">Duration (minutes or M:SS)</label>
+            <input id="study-minutes" type="text" autocomplete="off" maxlength="6">
+            <div class="hint">Recently used in this room</div>
+            <div id="study-recent-durations"></div>
+            <button class="btn btn-ghost" id="study-reset" type="button" hidden>Reset timer</button>
+          </div>
+        </details>
+        <button class="btn btn-ghost timer-icon" id="study-expand" type="button" aria-label="Full screen" title="Full screen"><span class="timer-expand-icon" aria-hidden="true"></span></button>
       </div>
-      <form class="study-toolbar" id="study-timer-form">
-        <select id="study-mode" aria-label="Timer type"><option value="focus">Focus</option><option value="break">Break</option></select>
-        <input id="study-minutes" type="number" min="1" max="720" step="1" value="25" required aria-label="Minutes">
-        <button class="btn btn-ghost" id="study-start" type="submit">Start</button>
-      </form>
-      <button class="btn btn-ghost" id="study-pause" type="button" hidden>Pause</button>
-      <button class="btn btn-ghost" id="study-resume" type="button" hidden>Resume</button>
-      <button class="btn btn-ghost" id="study-reset" type="button" hidden>Reset</button>
-      <button class="btn btn-ghost" id="study-expand" type="button">Full screen</button>
+      <div class="hint" id="study-finished" role="status" hidden></div>
     </div>
     <details id="study-tasks" hidden>
       <summary id="study-task-summary">Study checklist</summary>
