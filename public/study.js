@@ -172,6 +172,12 @@ class StudyPanel {
     this.previewMessages.replaceChildren()
   }
 
+  removePreview(id) {
+    for (const row of this.previewMessages.children) {
+      if (row.dataset.messageId === id) { row.remove(); return }
+    }
+  }
+
   previewViewport() {
     return this.fullscreen.open && !this.preview.hidden && !this.dnd ? this.previewMessages : null
   }

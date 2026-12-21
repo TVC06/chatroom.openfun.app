@@ -70,6 +70,9 @@ ws.onmessage = (event) => {
 
 ### Message History
 - The past seven days of `say` events are replayed in the `joined` message
+- A `say` message may include `replyTo`, the ID of an existing message in the same room. The history and broadcast retain that reference.
+- `{"type":"react-to-message","id":"<message-id>","emoji":"👍"}` sets or toggles the sender's reaction. `message-reactions` broadcasts the new list for that message.
+- `{"type":"delete-message","id":"<message-id>"}` removes a message for the room when requested by its author. The server broadcasts `message-deleted` with that ID.
 - Messages include an `id`. A recipient can acknowledge up to 200 IDs at once with `{"type":"ack-messages","stage":"delivered","ids":["<message-id>"]}`. Use `read` once the message is visible in an active chat.
 - The server broadcasts changes as `message-receipts` with `receipts` entries containing `id` and `stage`. History entries include the latest `receipt` once another account acknowledges them.
 - A connected room member can send `{"type":"clear-history"}` to clear all room history. The server broadcasts `history-cleared` after saving the change.

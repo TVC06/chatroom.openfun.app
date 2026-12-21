@@ -127,6 +127,32 @@ export class Room {
     return this.snapshot.history.filter((entry) => Date.parse(entry.timestamp) > before)
   }
 
+  hasMessage(id: string): boolean {
+    return this.snapshot.history.some((entry) => entry.id === id)
+  }
+
+  reactToMessage(id: string, authorId: string, emoji: string): boolean {
+    const history = this.snapshot.history
+    const message = history.find((entry) => entry.id === id)
+    if (!message) return false
+    const previous = message.reactions ?? []
+    const reactions = previous.filter((reaction) => reaction.authorId !== authorId)
+    if (!previous.some((reaction) => reaction.authorId === authorId && reaction.emoji === emoji)) {
+      reactions.push({ authorId, emoji })
+    }
+    this.saveHistory(history.map((entry) => entry === message ? { ...entry, reactions } : entry))
+    this.broadcastAll({ type: 'message-reactions', id, reactions })
+    return true
+  }
+
+  deleteMessage(id: string, userId: string, authorIds: Set<string>): boolean {
+    const message = this.snapshot.history.find((entry) => entry.id === id)
+    if (!message || (message.userId !== userId && (!message.authorId || !authorIds.has(message.authorId)))) return false
+    this.saveHistory(this.snapshot.history.filter((entry) => entry !== message))
+    this.broadcastAll({ type: 'message-deleted', id })
+    return true
+  }
+
   clearHistory(): void {
     this.saveHistory([])
     this.broadcastAll({ type: 'history-cleared' })

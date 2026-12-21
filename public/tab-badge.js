@@ -19,7 +19,19 @@ class ChatTabBadge {
 
   receive(room, id, ignore) {
     if (!this.remember(id) || ignore) return
-    this.unread.set(room, (this.unread.get(room) ?? 0) + 1)
+    if (!this.unread.has(room)) this.unread.set(room, new Set())
+    this.unread.get(room).add(id)
+    this.render()
+  }
+
+  roomCount(room) {
+    return this.unread.get(room)?.size ?? 0
+  }
+
+  remove(room, id) {
+    const messages = this.unread.get(room)
+    if (!messages?.delete(id)) return
+    if (!messages.size) this.unread.delete(room)
     this.render()
   }
 
@@ -34,7 +46,8 @@ class ChatTabBadge {
   }
 
   render() {
-    const count = [...this.unread.values()].reduce((sum, amount) => sum + amount, 0)
+    const count = [...this.unread.values()].reduce((sum, messages) => sum + messages.size, 0)
+    this.onChange?.()
     if (count === this.count) return
     this.count = count
     const label = count > 99 ? '99+' : String(count)

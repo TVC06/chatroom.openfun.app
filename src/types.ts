@@ -22,6 +22,13 @@ export interface HistoryEntry {
   timestamp: string
   payload: unknown
   receipt?: ReceiptStage
+  replyTo?: string
+  reactions?: MessageReaction[]
+}
+
+export interface MessageReaction {
+  authorId: string
+  emoji: string
 }
 
 export type ReceiptStage = 'delivered' | 'read'
@@ -54,6 +61,7 @@ export interface JoinMessage {
 export interface SayMessage {
   type: 'say'
   payload: unknown
+  replyTo?: string
 }
 
 export interface SetMetaMessage {
@@ -67,6 +75,8 @@ export type ClientMessage = JoinMessage | SayMessage | SetMetaMessage
   | { type: 'study'; action: StudyAction }
   | { type: 'study-dnd'; active: boolean }
   | { type: 'ack-messages'; stage: ReceiptStage; ids: string[] }
+  | { type: 'react-to-message'; id: string; emoji: string }
+  | { type: 'delete-message'; id: string }
   | { type: 'set-notifications'; subscription: PushSubscription | null }
 
 // ============================================================
@@ -122,6 +132,7 @@ export type ErrorCode =
   | 'INVALID_MESSAGE'
   | 'STORAGE_ERROR'
   | 'STUDY_ACTION_REJECTED'
+  | 'MESSAGE_ACTION_REJECTED'
 
 export interface ErrorMessage {
   type: 'error'
@@ -140,6 +151,8 @@ export type ServerMessage =
   | { type: 'history-expired'; before: number }
   | ({ type: 'typing'; active: boolean } & TypingUser)
   | { type: 'message-receipts'; receipts: MessageReceipt[] }
+  | { type: 'message-reactions'; id: string; reactions: MessageReaction[] }
+  | { type: 'message-deleted'; id: string }
   | { type: 'study-updated'; study: StudyState; serverTime: number }
   | { type: 'study-timer-finished'; phase: StudyPhase }
   | { type: 'notifications-updated'; enabled: boolean }
@@ -150,6 +163,12 @@ export type ServerMessage =
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+const reactionEmojis = new Set(['👍', '❤️', '😂', '😮', '😢', '🙌', '🔥', '🎉'])
+
+function isMessageId(id: unknown): id is string {
+  return typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id)
 }
 
 export function parseClientMessage(raw: string): ClientMessage | null {
@@ -175,8 +194,9 @@ export function parseClientMessage(raw: string): ClientMessage | null {
   }
 
   if (type === 'say') {
-    if (!('payload' in parsed)) return null
-    return { type: 'say', payload: parsed.payload }
+    const { replyTo } = parsed
+    if (!('payload' in parsed) || (replyTo !== undefined && !isMessageId(replyTo))) return null
+    return { type: 'say', payload: parsed.payload, replyTo }
   }
 
   if (type === 'set-meta') {
@@ -191,11 +211,15 @@ export function parseClientMessage(raw: string): ClientMessage | null {
     return action ? { type, action } : null
   }
   if (type === 'study-dnd' && typeof parsed.active === 'boolean') return { type, active: parsed.active }
+  if (type === 'delete-message' && isMessageId(parsed.id)) return { type, id: parsed.id }
+  if (type === 'react-to-message' && isMessageId(parsed.id) && typeof parsed.emoji === 'string' && reactionEmojis.has(parsed.emoji)) {
+    return { type, id: parsed.id, emoji: parsed.emoji }
+  }
 
   if (type === 'ack-messages') {
     const { stage, ids } = parsed
     if ((stage !== 'delivered' && stage !== 'read') || !Array.isArray(ids) || !ids.length || ids.length > 200 ||
-        !ids.every((id) => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id))) return null
+        !ids.every(isMessageId)) return null
     return { type, stage, ids }
   }
 

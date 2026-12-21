@@ -349,6 +349,23 @@
       gap: 5px;
     }
 
+    .recent-room-count { display: inline-grid; margin-left: 6px; min-width: 20px; min-height: 20px; padding: 1px 5px; place-items: center; border-radius: 999px; background: #ca243b; color: white; font-size: 11px; font-weight: 700; }
+    .message-more { opacity: 0; padding: 0 5px; border: 0; font-size: 15px; line-height: 1.15; }
+    .msg:hover .message-more, .msg:focus-within .message-more, .message-more[aria-expanded="true"] { opacity: 1; }
+    @media (hover: none) { .message-more { opacity: 1; } }
+    #message-actions { position: fixed; z-index: 4; width: min(230px, calc(100vw - 16px)); padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 9px; box-shadow: 0 8px 24px #0005; }
+    #message-action-buttons, #message-reaction-picker, .message-reactions { display: flex; flex-wrap: wrap; gap: 4px; }
+    #message-reaction-picker { padding: 5px 0 0; }
+    #message-reaction-picker button, .message-reactions button { padding: 2px 6px; }
+    .message-reactions button[aria-pressed="true"] { border-color: var(--accent); color: var(--text); }
+    .message-reactions { margin-top: 3px; }
+    .message-reactions:empty { display: none; }
+    .message-quote, #composer-reply-content { display: grid; width: 100%; gap: 2px; min-width: 0; padding: 4px 7px; border: 0; border-left: 2px solid var(--accent); border-radius: 4px; background: var(--surface2); color: var(--text); text-align: left; font: inherit; font-size: 12px; }
+    .message-quote { margin-bottom: 5px; cursor: pointer; }
+    .message-quote span, #composer-reply-content span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    .quoted-target .msg-bubble { outline: 2px solid var(--accent); }
+    #composer-reply { display: flex; align-items: center; gap: 7px; padding: 5px 20px; background: var(--surface); }
+
     .receipt { font-size: 13px; font-weight: 700; line-height: 1; }
     .receipt[data-stage="delivered"], .receipt[data-stage="read"] { letter-spacing: -0.22em; padding-right: 0.22em; }
     .receipt[data-stage="read"] { color: #73baff; }
@@ -634,6 +651,10 @@
         </div>
       </div>
       <div id="typing-indicator" role="status" hidden></div>
+      <div id="composer-reply" hidden>
+        <div id="composer-reply-content"></div>
+        <button class="btn btn-ghost" id="cancel-reply" type="button" aria-label="Cancel reply">×</button>
+      </div>
       <div class="msg-input-wrap">
         <button class="btn btn-ghost" id="emoji-btn" type="button" aria-label="Emoji" aria-expanded="false" aria-controls="emoji-menu">😊</button>
         <div id="emoji-menu" role="group" aria-label="Choose an emoji" hidden></div>
@@ -646,6 +667,15 @@
       <div id="member-list"></div>
     </div>
   </div>
+</div>
+
+<div id="message-actions" role="group" aria-label="Message actions" hidden>
+  <div id="message-action-buttons">
+    <button class="btn btn-ghost" id="react-message" type="button" aria-expanded="false">React</button>
+    <button class="btn btn-ghost" id="reply-message" type="button">Reply</button>
+    <button class="btn btn-ghost" id="delete-message" type="button" hidden>Delete</button>
+  </div>
+  <div id="message-reaction-picker" role="group" aria-label="Reaction emojis" hidden></div>
 </div>
 
 <dialog id="settings-dialog" aria-labelledby="settings-title">
@@ -691,6 +721,7 @@
 
 <script src="/study.js"></script>
 <script src="/tab-badge.js"></script>
+<script src="/message-actions.js"></script>
 <script>
   // ── State ──────────────────────────────────────────────────
   let ws = null
@@ -754,6 +785,10 @@
   const logoutBtn = document.getElementById('logout-btn')
   const settingsDialog = document.getElementById('settings-dialog')
   const tabBadge = new ChatTabBadge()
+  tabBadge.onChange = updateRecentBadges
+  const messageActions = new ChatMessageActions({
+    send: sendRoomMessage, displayMessage, focusComposer: () => msgInput.focus(), currentAuthor: () => myAuthorId,
+  })
   const studyPanel = new StudyPanel((message) => {
     if (!joined || ws?.readyState !== WebSocket.OPEN) return false
     ws.send(JSON.stringify(message))
@@ -804,6 +839,12 @@
       button.type = 'button'
       button.className = 'btn btn-ghost'
       button.textContent = `#${room}`
+      button.dataset.room = room
+      const badge = document.createElement('span')
+      badge.className = 'recent-room-count'
+      badge.hidden = true
+      badge.setAttribute('aria-hidden', 'true')
+      button.append(badge)
       button.addEventListener('click', () => {
         if (joinBtn.disabled) return
         inpRoom.value = room
@@ -813,6 +854,18 @@
       recentRooms.appendChild(button)
     }
     recentGroup.hidden = !recentRooms.childElementCount
+    updateRecentBadges()
+  }
+
+  function updateRecentBadges() {
+    for (const button of recentRooms.children) {
+      const room = button.dataset.room
+      const count = tabBadge.roomCount(room)
+      const badge = button.querySelector('.recent-room-count')
+      badge.hidden = !count
+      badge.textContent = count > 99 ? '99+' : count || ''
+      button.setAttribute('aria-label', count ? `#${room}, ${count} unread` : `#${room}`)
+    }
   }
 
   function loadPreferences(fallback) {
@@ -962,10 +1015,14 @@
   }
 
   function displayMessage(payload) {
-    return typeof payload === 'string' ? payload : (payload?.text ?? JSON.stringify(payload))
+    if (typeof payload === 'string') return payload
+    const text = payload?.text
+    if (typeof text === 'string' || typeof text === 'number' || typeof text === 'boolean') return String(text)
+    return JSON.stringify(payload) ?? ''
   }
 
-  function appendMsg({ id, userId, authorId, username, payload, timestamp: ts, receipt }, container = chatMessages) {
+  function appendMsg(entry, container = chatMessages) {
+    const { id, userId, authorId, username, payload, timestamp: ts, receipt } = entry
     const isOwn = isOwnMessage({ userId, authorId })
     const text = displayMessage(payload)
 
@@ -995,6 +1052,7 @@
 
     wrapper.appendChild(meta)
     wrapper.appendChild(bubble)
+    messageActions.decorate(entry, wrapper, meta, bubble, isOwn)
     container.appendChild(wrapper)
   }
 
@@ -1086,6 +1144,7 @@
   }
 
   function resetHistory() {
+    messageActions.reset()
     outgoingReceipts.clear()
     pendingDelivery.clear()
     olderHistory.replaceChildren()
@@ -1104,6 +1163,7 @@
   }
 
   function showHistory(entries) {
+    messageActions.addHistory(entries)
     const recentFirst = preferences.historyMode === 'new'
     const seen = Object.hasOwn(preferences.seen, myRoom) ? preferences.seen[myRoom] : undefined
     let firstNew = 0
@@ -1268,8 +1328,18 @@
         break
       }
 
+      case 'message-reactions':
+        messageActions.updateReactions(msg.id, msg.reactions)
+        break
+
+      case 'message-deleted':
+        removeMessage(msg.id)
+        refreshHistoryLayout()
+        break
+
       case 'history-cleared':
         resetHistory()
+        tabBadge.viewRoom(myRoom)
         studyPanel.clearPreviews()
         appendSysMsg('Chat history was cleared.')
         break
@@ -1277,8 +1347,8 @@
       case 'history-expired':
         for (const element of messages.querySelectorAll('[data-timestamp]')) {
           if (Number(element.dataset.timestamp) <= msg.before) {
-            outgoingReceipts.delete(element.dataset.messageId)
-            element.remove()
+            if (element.dataset.messageId) removeMessage(element.dataset.messageId)
+            else element.remove()
           }
         }
         refreshHistoryLayout()
@@ -1315,10 +1385,23 @@
     }
   }
 
-  function send(text) {
+  function removeMessage(id) {
+    messageActions.remove(id)
+    studyPanel.removePreview(id)
+    outgoingReceipts.delete(id)
+    pendingDelivery.delete(id)
+    tabBadge.remember(id)
+    tabBadge.remove(myRoom, id)
+  }
+
+  function sendRoomMessage(message) {
     if (!joined || ws?.readyState !== WebSocket.OPEN) return false
-    ws.send(JSON.stringify({ type: 'say', payload: { type: 'chat', text } }))
+    ws.send(JSON.stringify(message))
     return true
+  }
+
+  function send(text, replyTo) {
+    return sendRoomMessage({ type: 'say', payload: { type: 'chat', text }, replyTo })
   }
 
   // ── UI transitions ─────────────────────────────────────────
@@ -1452,6 +1535,7 @@
     scheduleReadCheck()
   })
   messages.addEventListener('scroll', scheduleReadCheck, { passive: true })
+  messages.addEventListener('scroll', () => messageActions.closeMenu(), { passive: true })
   settingsDialog.addEventListener('close', scheduleReadCheck)
   document.addEventListener('visibilitychange', scheduleReadCheck)
   window.addEventListener('focus', scheduleReadCheck)
@@ -1556,9 +1640,10 @@
 
   function submitMessage() {
     const text = msgInput.value.trim()
-    if (text && send(text)) {
+    if (text && send(text, messageActions.replyTo)) {
       msgInput.value = ''
       msgInput.style.height = ''
+      messageActions.cancelReply()
       stopTyping()
     }
   }

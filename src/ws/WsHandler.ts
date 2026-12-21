@@ -34,8 +34,21 @@ export class WsHandler {
           this.handleJoin(msg.room, msg.password, msg.meta, msg.browserToken)
           break
         case 'say':
-          this.handleSay(msg.payload)
+          this.handleSay(msg.payload, msg.replyTo)
           break
+        case 'react-to-message':
+        case 'delete-message': {
+          const room = this.user.roomName && this.roomManager.get(this.user.roomName)
+          if (!room || !this.authorId) {
+            this.sendError('NOT_IN_ROOM', 'Join a room before changing a message.')
+            break
+          }
+          const changed = msg.type === 'react-to-message'
+            ? room.reactToMessage(msg.id, this.authorId, msg.emoji)
+            : room.deleteMessage(msg.id, this.user.userId, this.authorIds())
+          if (!changed) this.sendError('MESSAGE_ACTION_REJECTED', 'This message is unavailable or you cannot change it.')
+          break
+        }
         case 'typing': {
           const room = this.user.roomName && this.roomManager.get(this.user.roomName)
           if (room) room.setTyping(this.user.userId, msg.active)
@@ -70,9 +83,7 @@ export class WsHandler {
             this.sendError('NOT_IN_ROOM', 'Join a room before acknowledging messages.')
             break
           }
-          const authorIds = new Set([this.authorId])
-          if (this.browserAuthorId) authorIds.add(this.browserAuthorId)
-          room.acknowledge(msg.ids, msg.stage, this.user.userId, authorIds)
+          room.acknowledge(msg.ids, msg.stage, this.user.userId, this.authorIds())
           break
         }
         case 'set-notifications':
@@ -164,7 +175,11 @@ export class WsHandler {
     room.broadcast(userJoinedMsg, this.user.userId)
   }
 
-  private handleSay(payload: unknown): void {
+  private authorIds(): Set<string> {
+    return new Set([this.authorId, this.browserAuthorId].filter((id): id is string => Boolean(id)))
+  }
+
+  private handleSay(payload: unknown, replyTo?: string): void {
     if (!this.user.roomName) {
       this.sendError('NOT_IN_ROOM', 'Must join a room before sending messages.')
       return
@@ -172,6 +187,10 @@ export class WsHandler {
 
     const room = this.roomManager.get(this.user.roomName)
     if (!room) return
+    if (replyTo && !room.hasMessage(replyTo)) {
+      this.sendError('MESSAGE_ACTION_REJECTED', 'The message you are replying to is unavailable.')
+      return
+    }
 
     const sayMsg: SayBroadcast = {
       type: 'say',
@@ -181,6 +200,7 @@ export class WsHandler {
       username: this.user.username,
       timestamp: new Date().toISOString(),
       payload,
+      replyTo,
     }
     const { type, ...entry } = sayMsg
     room.pushHistory(entry)
