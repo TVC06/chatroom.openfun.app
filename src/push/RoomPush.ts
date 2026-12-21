@@ -57,8 +57,9 @@ export class RoomPush {
     this.subscriptions = entries
   }
 
-  notify(room: string, senderId: string | undefined, muted: Set<string>): void {
-    this.publish(room, { room }, 3600, (id) => id !== senderId && !muted.has(id))
+  notify(room: string, message: { id: string; authorId?: string }, senderId: string | undefined, muted: Set<string>): void {
+    const { id, authorId } = message
+    this.publish(room, { room, id, authorId }, 3600, (recipient) => recipient !== senderId && !muted.has(recipient))
   }
 
   notifyStudy(room: string, phase: StudyPhase, recipients: Set<string>): void {

@@ -5,6 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Chatroom</title>
+  <link id="tab-icon" rel="icon" type="image/png" sizes="32x32">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -689,6 +690,7 @@
 </dialog>
 
 <script src="/study.js"></script>
+<script src="/tab-badge.js"></script>
 <script>
   // ── State ──────────────────────────────────────────────────
   let ws = null
@@ -751,6 +753,7 @@
   const signedInName = document.getElementById('signed-in-name')
   const logoutBtn = document.getElementById('logout-btn')
   const settingsDialog = document.getElementById('settings-dialog')
+  const tabBadge = new ChatTabBadge()
   const studyPanel = new StudyPanel((message) => {
     if (!joined || ws?.readyState !== WebSocket.OPEN) return false
     ws.send(JSON.stringify(message))
@@ -832,6 +835,7 @@
   }
 
   function setAccount(next) {
+    if (account?.id !== next?.id) tabBadge.clear()
     account = next
     preferences = account ? loadPreferences() : undefined
     inpPass.value = ''
@@ -947,6 +951,14 @@
 
   function isOwnMessage({ userId, authorId }) {
     return userId === myUserId || Boolean(authorId && (authorId === myAuthorId || authorId === legacyAuthorId))
+  }
+
+  function isViewingRoom(room) {
+    return joined && myRoom === room && document.visibilityState === 'visible' && document.hasFocus()
+  }
+
+  function viewTabRoom() {
+    if (myRoom && isViewingRoom(myRoom)) tabBadge.viewRoom(myRoom)
   }
 
   function displayMessage(payload) {
@@ -1177,6 +1189,10 @@
         myAuthorId = msg.authorId
         legacyAuthorId = msg.legacyAuthorId
         myRoom   = msg.room
+        if (isViewingRoom(myRoom)) {
+          for (const entry of msg.history) tabBadge.remember(entry.id)
+          tabBadge.viewRoom(myRoom)
+        }
         typingUsers.clear()
         for (const user of msg.typing || []) typingUsers.set(user.userId, user.username)
         renderTyping()
@@ -1233,6 +1249,7 @@
       }
 
       case 'say': {
+        tabBadge.receive(myRoom, msg.id, isOwnMessage(msg) || isViewingRoom(myRoom) || studyPanel.dnd)
         const stickToBottom = nearBottom()
         appendMsg(msg)
         studyPanel.addPreview(msg, displayMessage(msg.payload), isOwnMessage(msg))
@@ -1438,6 +1455,17 @@
   settingsDialog.addEventListener('close', scheduleReadCheck)
   document.addEventListener('visibilitychange', scheduleReadCheck)
   window.addEventListener('focus', scheduleReadCheck)
+  document.addEventListener('visibilitychange', viewTabRoom)
+  window.addEventListener('focus', viewTabRoom)
+  if (supportsPush) {
+    navigator.serviceWorker.addEventListener('message', ({ data }) => {
+      if (!account || data?.type !== 'chat-push') return
+      const { room, id, authorId } = data
+      const currentRoom = room === myRoom
+      const ignore = isViewingRoom(room) || (currentRoom && (studyPanel.dnd || isOwnMessage({ authorId })))
+      tabBadge.receive(room, id, ignore)
+    })
+  }
   window.addEventListener('resize', scheduleReadCheck)
 
   joinBtn.addEventListener('click', () => {

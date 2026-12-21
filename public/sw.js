@@ -6,7 +6,7 @@ self.addEventListener('install', (event) => {
 })
 
 self.addEventListener('push', (event) => {
-  const { room, kind, phase } = event.data?.json() || {}
+  const { room, kind, phase, id, authorId } = event.data?.json() || {}
   if (typeof room !== 'string' || !/^[a-z0-9-]{1,64}$/.test(room)) return
   event.waitUntil((async () => {
     if (kind === 'study-timer') {
@@ -14,6 +14,13 @@ self.addEventListener('push', (event) => {
         body: `#${room}`, silent: true, data: { room },
       })
       return
+    }
+    if (typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id)) {
+      const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }).catch(() => [])
+      for (const tab of tabs) {
+        try { tab.postMessage({ type: 'chat-push', room, id, authorId }) }
+        catch { /* The tab may have closed while the push was being delivered. */ }
+      }
     }
     let mode
     try {

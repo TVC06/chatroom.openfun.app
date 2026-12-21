@@ -188,7 +188,7 @@ export class WsHandler {
     room.broadcastAll(sayMsg)
     if (typeof payload === 'string' || (payload && typeof payload === 'object' &&
         'type' in payload && payload.type === 'chat' && 'text' in payload && typeof payload.text === 'string')) {
-      this.push.notify(room.name, this.browserAuthorId, room.studyBrowsers(true))
+      this.push.notify(room.name, sayMsg, this.browserAuthorId, room.studyBrowsers(true))
     }
   }
 
