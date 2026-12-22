@@ -3,7 +3,11 @@ import path from 'node:path'
 import { config } from '../config.js'
 
 export const maxUploadBytes = 40 * 1024 * 1024
-const directory = path.resolve(config.DATA_DIR, '.media')
+type Bucket = '.media' | '.avatars'
+
+function directory(bucket: Bucket): string {
+  return path.resolve(config.DATA_DIR, bucket)
+}
 
 export function detectMedia(data: Buffer): string | undefined {
   if (data.length < 12) return
@@ -20,25 +24,29 @@ export function detectMedia(data: Buffer): string | undefined {
   if (data.readUInt32BE(0) === 0x1a45dfa3 && data.subarray(0, 4096).includes(Buffer.from('webm'))) return 'video/webm'
 }
 
-export function mediaPath(id: string): string {
-  return path.join(directory, id)
+export function mediaPath(id: string, bucket: Bucket = '.media'): string {
+  return path.join(directory(bucket), id)
 }
 
-export function saveMedia(id: string, data: Buffer): void {
-  mkdirSync(directory, { recursive: true })
-  writeFileSync(mediaPath(id), data, { mode: 0o600, flag: 'wx' })
+export function saveMedia(id: string, data: Buffer, bucket: Bucket = '.media'): void {
+  mkdirSync(directory(bucket), { recursive: true })
+  try { writeFileSync(mediaPath(id, bucket), data, { mode: 0o600, flag: 'wx' }) }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') removeMedia(id, bucket)
+    throw error
+  }
 }
 
-export function removeMedia(id: string): void {
-  try { unlinkSync(mediaPath(id)) }
+export function removeMedia(id: string, bucket: Bucket = '.media'): void {
+  try { unlinkSync(mediaPath(id, bucket)) }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') console.error('Could not remove chat media', error)
   }
 }
 
-export function sweepMedia(usedIds: Set<string>): void {
-  mkdirSync(directory, { recursive: true })
-  for (const id of readdirSync(directory)) {
-    if (/^[a-f0-9-]{36}$/.test(id) && !usedIds.has(id)) removeMedia(id)
+export function sweepMedia(usedIds: Set<string>, bucket: Bucket = '.media'): void {
+  mkdirSync(directory(bucket), { recursive: true })
+  for (const id of readdirSync(directory(bucket))) {
+    if (/^[a-f0-9-]{36}$/.test(id) && !usedIds.has(id)) removeMedia(id, bucket)
   }
 }

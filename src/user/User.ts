@@ -9,6 +9,7 @@ export class User {
   readonly ws: WebSocket
   roomName: string | null = null
   authorId?: string
+  profileAvatar?: string
   browserAuthorId?: string
   studyDnd = false
 
@@ -33,7 +34,7 @@ export class User {
     return {
       userId: this.userId,
       username: this.username,
-      meta: { ...this.meta },
+      meta: { ...this.meta, ...(this.profileAvatar ? { avatar: this.profileAvatar } : {}) },
     }
   }
 }

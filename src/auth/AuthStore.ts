@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { config } from '../config.js'
+import { removeMedia, sweepMedia } from '../media/files.js'
 
 const derive = promisify(scrypt) as (password: string, salt: string, size: number,
   options: { N: number; r: number; p: number; maxmem: number }) => Promise<Buffer>
@@ -14,6 +15,13 @@ export const sessionCookie = 'chatroom_session'
 export interface Account {
   id: string
   username: string
+  avatar?: Avatar
+}
+
+export interface Avatar { id: string; mediaType: string }
+
+export function avatarUrl(avatar?: Avatar): string | undefined {
+  return avatar ? `/api/auth/avatar/${avatar.id}` : undefined
 }
 
 interface StoredAccount extends Account {
@@ -40,8 +48,8 @@ export function isSameOrigin(origin: string | undefined, host: string | undefine
   } catch { return false }
 }
 
-function publicAccount({ id, username }: Account): Account {
-  return { id, username }
+function publicAccount({ id, username, avatar }: Account): Account {
+  return { id, username, avatar }
 }
 
 export class AuthStore extends EventEmitter {
@@ -52,6 +60,7 @@ export class AuthStore extends EventEmitter {
     super()
     mkdirSync(config.DATA_DIR, { recursive: true })
     this.state = existsSync(this.file) ? JSON.parse(readFileSync(this.file, 'utf8')) : { accounts: [], sessions: [] }
+    sweepMedia(new Set(this.state.accounts.flatMap((entry) => entry.avatar ? [entry.avatar.id] : [])), '.avatars')
   }
 
   cookieKey(header: string | undefined): string | undefined {
@@ -65,6 +74,19 @@ export class AuthStore extends EventEmitter {
     const session = this.state.sessions.find((entry) => entry.key === key && entry.expiresAt > Date.now())
     const account = session && this.state.accounts.find((entry) => entry.id === session.accountId)
     if (account) return publicAccount(account)
+  }
+
+  getAvatar(id: string): Avatar | undefined {
+    return this.state.accounts.find((entry) => entry.avatar?.id === id)?.avatar
+  }
+
+  setAvatar(accountId: string, avatar?: Avatar): Account | undefined {
+    const existing = this.state.accounts.find((entry) => entry.id === accountId)
+    if (!existing) return
+    const next = { ...existing, avatar }
+    this.save({ ...this.state, accounts: this.state.accounts.map((entry) => entry === existing ? next : entry) })
+    if (existing.avatar) removeMedia(existing.avatar.id, '.avatars')
+    return publicAccount(next)
   }
 
   async register(username: string, password: string) {

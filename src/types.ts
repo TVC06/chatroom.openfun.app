@@ -25,12 +25,17 @@ export interface HistoryEntry {
   replyTo?: string
   reactions?: MessageReaction[]
   attachment?: MessageAttachment
+  attachments?: MessageAttachment[]
 }
 
 export interface MessageAttachment {
   id: string
   mediaType: string
   bytes: number
+}
+
+export function getMessageAttachments(entry: HistoryEntry): MessageAttachment[] {
+  return entry.attachments ?? (entry.attachment ? [entry.attachment] : [])
 }
 
 export interface MessageReaction {

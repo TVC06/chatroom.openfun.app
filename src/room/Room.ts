@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs'
 import { randomUUID } from 'node:crypto'
 import { config } from '../config.js'
 import type { HistoryEntry, MessageAttachment, MessageReceipt, ReceiptStage, RoomInfo, SayBroadcast, ServerMessage, TypingUser, UserInfo } from '../types.js'
+import { getMessageAttachments } from '../types.js'
 import { User } from '../user/User.js'
 import type { RoomSnapshot, RoomStore } from './RoomStore.js'
 import { defaultStudy, updateStudy, type StudyAction, type StudyPhase, type StudyState } from './Study.js'
@@ -50,6 +51,14 @@ export class Room {
     return [...this.members.values()].some((user) => user.accountId === accountId && user.ws.readyState === user.ws.OPEN)
   }
 
+  updateAvatar(accountId: string, url?: string): void {
+    for (const user of this.members.values()) {
+      if (user.accountId !== accountId) continue
+      user.profileAvatar = url
+      this.broadcastAll({ type: 'meta-updated', ...user.toInfo(), timestamp: new Date().toISOString() })
+    }
+  }
+
   getMemberList(): UserInfo[] {
     return Array.from(this.members.values()).map((u) => u.toInfo())
   }
@@ -90,11 +99,12 @@ export class Room {
     }
   }
 
-  postMessage(user: User, payload: unknown, replyTo?: string, attachment?: MessageAttachment): SayBroadcast | undefined {
+  postMessage(user: User, payload: unknown, replyTo?: string, attachments?: MessageAttachment[]): SayBroadcast | undefined {
     if (this.getMember(user.userId) !== user || (replyTo && !this.hasMessage(replyTo))) return
     const entry: HistoryEntry = {
-      id: attachment?.id ?? randomUUID(), userId: user.userId, authorId: user.authorId,
-      username: user.username, timestamp: new Date().toISOString(), payload, replyTo, attachment,
+      id: attachments?.[0]?.id ?? randomUUID(), userId: user.userId, authorId: user.authorId,
+      username: user.username, timestamp: new Date().toISOString(), payload, replyTo,
+      attachment: attachments?.[0], attachments,
     }
     this.saveHistory([...this.snapshot.history, entry])
     const message = { type: 'say' as const, ...entry }
@@ -104,7 +114,10 @@ export class Room {
   }
 
   getAttachment(id: string): MessageAttachment | undefined {
-    return this.snapshot.history.find((entry) => entry.id === id)?.attachment
+    for (const entry of this.snapshot.history) {
+      const attachment = getMessageAttachments(entry).find((file) => file.id === id)
+      if (attachment) return attachment
+    }
   }
 
   get study(): StudyState {
@@ -168,7 +181,7 @@ export class Room {
     const message = this.snapshot.history.find((entry) => entry.id === id)
     if (!message || (message.userId !== userId && (!message.authorId || !authorIds.has(message.authorId)))) return false
     this.saveHistory(this.snapshot.history.filter((entry) => entry !== message))
-    if (message.attachment) removeMedia(message.attachment.id)
+    for (const file of getMessageAttachments(message)) removeMedia(file.id)
     this.broadcastAll({ type: 'message-deleted', id })
     return true
   }
@@ -176,7 +189,7 @@ export class Room {
   clearHistory(): void {
     const previous = this.snapshot.history
     this.saveHistory([])
-    for (const entry of previous) if (entry.attachment) removeMedia(entry.attachment.id)
+    for (const entry of previous) for (const file of getMessageAttachments(entry)) removeMedia(file.id)
     this.broadcastAll({ type: 'history-cleared' })
   }
 
@@ -199,7 +212,9 @@ export class Room {
     const history = this.snapshot.history.filter((entry) => Date.parse(entry.timestamp) > before)
     if (history.length === this.snapshot.history.length) return
     this.saveHistory(history)
-    for (const entry of previous) if (entry.attachment && Date.parse(entry.timestamp) <= before) removeMedia(entry.attachment.id)
+    for (const entry of previous) {
+      if (Date.parse(entry.timestamp) <= before) for (const file of getMessageAttachments(entry)) removeMedia(file.id)
+    }
     this.broadcastAll({ type: 'history-expired', before })
   }
 

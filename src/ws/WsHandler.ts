@@ -5,7 +5,7 @@ import { parseClientMessage } from '../types.js'
 import { User } from '../user/User.js'
 import type WebSocket from 'ws'
 import type { RoomPush } from '../push/RoomPush.js'
-import type { Account } from '../auth/AuthStore.js'
+import { avatarUrl, type Account } from '../auth/AuthStore.js'
 
 export class WsHandler {
   private readonly user: User
@@ -15,6 +15,7 @@ export class WsHandler {
 
   constructor(ws: WebSocket, private readonly push: RoomPush, private readonly account: Account) {
     this.user = new User(ws, account.id)
+    this.user.profileAvatar = avatarUrl(account.avatar)
     this.roomManager = RoomManager.getInstance()
 
     ws.on('message', (data) => this.onMessage(data.toString()))
@@ -170,7 +171,7 @@ export class WsHandler {
       type: 'user-joined',
       userId: this.user.userId,
       username: this.user.username,
-      meta: { ...this.user.meta },
+      meta: this.user.toInfo().meta,
       timestamp: new Date().toISOString(),
     }
     room.broadcast(userJoinedMsg, this.user.userId)
@@ -216,7 +217,7 @@ export class WsHandler {
       type: 'meta-updated',
       userId: this.user.userId,
       username: this.user.username,
-      meta: { ...this.user.meta },
+      meta: this.user.toInfo().meta,
       timestamp: new Date().toISOString(),
     }
     room.broadcastAll(metaUpdatedMsg)

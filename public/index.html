@@ -365,14 +365,22 @@
     .message-quote span, #composer-reply-content span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .quoted-target .msg-bubble { outline: 2px solid var(--accent); }
     #composer-reply { display: flex; align-items: center; gap: 7px; padding: 5px 20px; background: var(--surface); }
-    #attachment-draft { display: flex; align-items: center; gap: 8px; padding: 5px 20px; background: var(--surface); }
-    #attachment-thumbnail { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; }
-    #attachment-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+    #attachment-draft { padding: 5px 20px; background: var(--surface); }
+    #attachment-list { display: grid; gap: 4px; max-height: 120px; overflow-y: auto; }
+    #attachment-list li { display: flex; align-items: center; gap: 8px; }
+    #attachment-list img { width: 34px; height: 34px; border-radius: 6px; object-fit: cover; }
+    .attachment-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
     #attachment-status { padding: 4px 20px; }
     .message-media { display: block; min-width: 0; }
     .message-media img, .message-media video { display: block; max-width: 100%; max-height: 45vh; width: min(320px, 52vw); height: auto; object-fit: contain; border-radius: 6px; }
     .message-media-download { display: inline-block; font-size: 11px; color: var(--text); margin-top: 3px; }
     .media-caption { margin-top: 5px; }
+    .message-album { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; width: min(440px, 61vw); }
+    .message-album img, .message-album video { width: 100%; max-height: 28vh; }
+    .message-avatar { width: 18px; height: 18px; object-fit: cover; border-radius: 50%; }
+    #profile-photo-settings { margin: 12px 0; }
+    #profile-photo-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    #profile-photo-preview { width: 36px; height: 36px; object-fit: cover; border-radius: 50%; }
 
     .receipt { font-size: 13px; font-weight: 700; line-height: 1; }
     .receipt[data-stage="delivered"], .receipt[data-stage="read"] { letter-spacing: -0.22em; padding-right: 0.22em; }
@@ -664,14 +672,12 @@
         <button class="btn btn-ghost" id="cancel-reply" type="button" aria-label="Cancel reply">×</button>
       </div>
       <div id="attachment-draft" hidden>
-        <img id="attachment-thumbnail" alt="" hidden>
-        <span id="attachment-name"></span>
-        <button class="btn btn-ghost" id="remove-attachment" type="button" aria-label="Remove attachment">×</button>
+        <ul id="attachment-list" aria-label="Attachments to send"></ul>
       </div>
       <p class="hint" id="attachment-status" role="status" hidden></p>
       <div class="msg-input-wrap">
-        <input id="attachment-file" type="file" accept="image/jpeg,image/png,image/gif,image/webp,image/avif,video/mp4,video/webm,video/quicktime,.mov,.webm,.mp4" hidden>
-        <button class="btn btn-ghost" id="attach-btn" type="button" aria-label="Attach photo or video" title="Attach photo or video">📎</button>
+        <input id="attachment-file" type="file" multiple accept="image/jpeg,image/png,image/gif,image/webp,image/avif,video/mp4,video/webm,video/quicktime,.mov,.webm,.mp4" hidden>
+        <button class="btn btn-ghost" id="attach-btn" type="button" aria-label="Attach photos or videos" title="Attach photos or videos">📎</button>
         <button class="btn btn-ghost" id="emoji-btn" type="button" aria-label="Emoji" aria-expanded="false" aria-controls="emoji-menu">😊</button>
         <div id="emoji-menu" role="group" aria-label="Choose an emoji" hidden></div>
         <textarea id="msg-input" placeholder="Type a message… (Enter to send, Shift+Enter for newline)" rows="1"></textarea>
@@ -696,6 +702,15 @@
 
 <dialog id="settings-dialog" aria-labelledby="settings-title">
   <h2 id="settings-title">Settings</h2>
+  <div id="profile-photo-settings">
+    <div id="profile-photo-controls">
+      <img id="profile-photo-preview" alt="Your profile photo" hidden>
+      <input id="profile-photo-file" type="file" accept="image/jpeg,image/png,image/gif,image/webp,image/avif" hidden>
+      <button class="btn btn-ghost" id="choose-profile-photo" type="button">Choose profile photo</button>
+      <button class="btn btn-ghost" id="remove-profile-photo" type="button" hidden>Remove photo</button>
+    </div>
+    <p class="hint" id="profile-photo-status" role="status" hidden></p>
+  </div>
   <div id="study-settings" hidden>
     <label><input type="checkbox" data-study-setting="enabled"> Study mode for this room</label>
     <div id="study-feature-settings" hidden>
@@ -735,10 +750,10 @@
   </div>
 </dialog>
 
-<script src="/client-v2/study.js"></script>
-<script src="/client-v2/tab-badge.js"></script>
-<script src="/client-v2/message-actions.js"></script>
-<script src="/client-v2/attachments.js"></script>
+<script src="/client-v3/study.js"></script>
+<script src="/client-v3/tab-badge.js"></script>
+<script src="/client-v3/message-actions.js"></script>
+<script src="/client-v3/attachments.js"></script>
 <script>
   // ── State ──────────────────────────────────────────────────
   let ws = null
@@ -801,6 +816,11 @@
   const signedInName = document.getElementById('signed-in-name')
   const logoutBtn = document.getElementById('logout-btn')
   const settingsDialog = document.getElementById('settings-dialog')
+  const profilePhoto = new ProfilePhoto({
+    current: () => account,
+    update: (updated) => { account = updated },
+    getSession,
+  })
   const attachBtn = document.getElementById('attach-btn')
   const attachments = new ChatAttachments({
     canPaste: () => joined && !settingsDialog.open && !studyPanel.fullscreen.open,
@@ -912,6 +932,7 @@
   function setAccount(next) {
     if (account?.id !== next?.id) tabBadge.clear()
     account = next
+    profilePhoto.render()
     preferences = account ? loadPreferences() : undefined
     inpPass.value = ''
     if (settingsDialog.open) settingsDialog.close()
@@ -1044,7 +1065,25 @@
   }
 
   function messageLabel(entry) {
-    return displayMessage(entry.payload) || (entry.attachment?.mediaType.startsWith('image/') ? 'Photo' : entry.attachment ? 'Video' : '')
+    const files = mediaFiles(entry)
+    return displayMessage(entry.payload) || (files.length > 1 ? `${files.length} attachments` :
+      files[0]?.mediaType.startsWith('image/') ? 'Photo' : files.length ? 'Video' : '')
+  }
+
+  function mediaFiles(entry) {
+    return entry.attachments ?? (entry.attachment ? [entry.attachment] : [])
+  }
+
+  function renderMessageAvatar(meta, userId) {
+    const src = members[userId]?.meta?.avatar
+    const avatar = meta.querySelector('.message-avatar')
+    if (typeof src !== 'string' || !src.startsWith('/api/auth/avatar/')) { avatar?.remove(); return }
+    if (avatar?.getAttribute('src') === src) return
+    const img = avatar ?? document.createElement('img')
+    img.className = 'message-avatar'
+    img.alt = ''
+    img.src = src
+    if (!avatar) meta.prepend(img)
   }
 
   function renderMedia(attachment, username) {
@@ -1089,11 +1128,13 @@
     const wrapper = document.createElement('div')
     wrapper.className = `msg ${isOwn ? 'own' : 'other'}`
     wrapper.dataset.timestamp = Date.parse(ts)
+    wrapper.dataset.sender = userId
     if (id) wrapper.dataset.messageId = id
 
     const meta = document.createElement('div')
     meta.className = 'msg-meta'
     meta.textContent = isOwn ? timestamp(ts) : `${username}  ${timestamp(ts)}`
+    if (!isOwn) renderMessageAvatar(meta, userId)
     if (id && isOwn) {
       const check = document.createElement('span')
       check.className = 'receipt'
@@ -1108,8 +1149,16 @@
 
     const bubble = document.createElement('div')
     bubble.className = 'msg-bubble'
-    if (entry.attachment) {
-      bubble.append(renderMedia(entry.attachment, username))
+    const files = mediaFiles(entry)
+    if (files.length) {
+      const renders = files.map((file) => renderMedia(file, username))
+      if (files.length === 1) bubble.append(renders[0])
+      else {
+        const album = document.createElement('div')
+        album.className = 'message-album'
+        album.append(...renders)
+        bubble.append(album)
+      }
       if (text) {
         const caption = document.createElement('div')
         caption.className = 'media-caption'
@@ -1434,6 +1483,9 @@
           members[msg.userId].username = msg.username
           members[msg.userId].meta = msg.meta
           renderMembers()
+          for (const row of messages.querySelectorAll('.msg.other[data-sender]')) {
+            if (row.dataset.sender === msg.userId) renderMessageAvatar(row.querySelector('.msg-meta'), msg.userId)
+          }
         }
         break
       }
@@ -1555,6 +1607,7 @@
 
   for (const settingsBtn of document.querySelectorAll('.settings-btn')) {
     settingsBtn.addEventListener('click', () => {
+      void profilePhoto.refresh()
       for (const choice of historyModes) choice.checked = choice.value === preferences.historyMode
       notificationDisplayGroup.hidden = !supportsPush || !('caches' in window)
       if (!notificationDisplayGroup.hidden) void loadNotificationMode()
@@ -1712,7 +1765,7 @@
     const text = msgInput.value.trim()
     const replyTo = messageActions.replyTo
     if (!joined || attachments.busy) return
-    const sent = attachments.file ? await attachments.send(myRoom, myUserId, text, replyTo) : text && send(text, replyTo)
+    const sent = attachments.files.length ? await attachments.send(myRoom, myUserId, text, replyTo) : text && send(text, replyTo)
     if (sent) {
       if (msgInput.value.trim() === text) {
         msgInput.value = ''

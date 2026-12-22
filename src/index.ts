@@ -20,6 +20,7 @@ const clientFiles = express.static(path.join(__dirname, '..', 'public'), {
   },
 })
 app.use('/client-v2', clientFiles)
+app.use('/client-v3', clientFiles)
 app.use(clientFiles)
 app.use('/api/auth', createAuthRouter(auth))
 app.use('/api/media', createMediaRouter(auth, push))

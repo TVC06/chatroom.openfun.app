@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs'
 import { config } from '../config.js'
 import type { ErrorCode, RoomInfo } from '../types.js'
+import { getMessageAttachments } from '../types.js'
 import { Room } from './Room.js'
 import { RoomStore, type RoomSnapshot } from './RoomStore.js'
 import type { StudyPhase } from './Study.js'
@@ -23,7 +24,7 @@ export class RoomManager {
     this.expireHistory()
     const usedMedia = new Set<string>()
     for (const room of this.rooms.values()) {
-      for (const entry of room.getHistory()) if (entry.attachment) usedMedia.add(entry.attachment.id)
+      for (const entry of room.getHistory()) for (const file of getMessageAttachments(entry)) usedMedia.add(file.id)
     }
     sweepMedia(usedMedia)
     setInterval(() => this.expireHistory(), 60_000).unref()
@@ -89,6 +90,10 @@ export class RoomManager {
 
   get(name: string): Room | undefined {
     return this.rooms.get(name.toLowerCase())
+  }
+
+  updateAvatar(accountId: string, url?: string): void {
+    for (const room of this.rooms.values()) room.updateAvatar(accountId, url)
   }
 
   private expireHistory(): void {

@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express'
 import { AuthStore, isSameOrigin, sessionAge, sessionCookie } from './AuthStore.js'
+import { createAvatarRouter } from './avatar.js'
 
 export function createAuthRouter(auth: AuthStore): Router {
   const router = Router()
@@ -24,6 +25,7 @@ export function createAuthRouter(auth: AuthStore): Router {
   router.get('/session', (req, res) => {
     res.json({ account: auth.accountFor(auth.cookieKey(req.headers.cookie)) ?? null })
   })
+  router.use('/avatar', createAvatarRouter(auth))
 
   async function authenticate(req: Request, res: Response, register: boolean): Promise<void> {
     const username = typeof req.body?.username === 'string' ? req.body.username.trim().normalize('NFKC') : ''
