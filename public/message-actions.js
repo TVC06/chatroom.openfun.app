@@ -133,7 +133,7 @@ class ChatMessageActions {
     const name = document.createElement('strong')
     name.textContent = original?.username ?? 'Original message unavailable'
     const text = document.createElement('span')
-    text.textContent = original ? String(this.displayMessage(original.payload)).replace(/\s+/g, ' ').slice(0, 180) : ''
+    text.textContent = original ? String(this.displayMessage(original)).replace(/\s+/g, ' ').slice(0, 180) : ''
     container.replaceChildren(name, text)
     if (container.tagName === 'BUTTON') container.disabled = !original
   }

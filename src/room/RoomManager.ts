@@ -4,6 +4,7 @@ import type { ErrorCode, RoomInfo } from '../types.js'
 import { Room } from './Room.js'
 import { RoomStore, type RoomSnapshot } from './RoomStore.js'
 import type { StudyPhase } from './Study.js'
+import { sweepMedia } from '../media/files.js'
 
 export type GetOrCreateResult =
   | { ok: true; room: Room }
@@ -20,6 +21,11 @@ export class RoomManager {
       this.add(snapshot)
     }
     this.expireHistory()
+    const usedMedia = new Set<string>()
+    for (const room of this.rooms.values()) {
+      for (const entry of room.getHistory()) if (entry.attachment) usedMedia.add(entry.attachment.id)
+    }
+    sweepMedia(usedMedia)
     setInterval(() => this.expireHistory(), 60_000).unref()
   }
 

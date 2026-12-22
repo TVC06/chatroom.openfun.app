@@ -1,6 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { RoomManager } from '../room/RoomManager.js'
-import type { ErrorCode, ErrorMessage, JoinedMessage, MetaUpdatedMessage, SayBroadcast, UserJoinedMessage, UserLeftMessage } from '../types.js'
+import type { ErrorCode, ErrorMessage, JoinedMessage, MetaUpdatedMessage, UserJoinedMessage, UserLeftMessage } from '../types.js'
 import { parseClientMessage } from '../types.js'
 import { User } from '../user/User.js'
 import type WebSocket from 'ws'
@@ -14,7 +14,7 @@ export class WsHandler {
   private browserAuthorId?: string
 
   constructor(ws: WebSocket, private readonly push: RoomPush, private readonly account: Account) {
-    this.user = new User(ws)
+    this.user = new User(ws, account.id)
     this.roomManager = RoomManager.getInstance()
 
     ws.on('message', (data) => this.onMessage(data.toString()))
@@ -141,6 +141,7 @@ export class WsHandler {
       ? createHash('sha256').update(`${room.name}:${browserToken}`).digest('hex')
       : undefined
     this.user.username = this.account.username
+    this.user.authorId = this.authorId
     this.user.browserAuthorId = this.browserAuthorId
     this.user.meta = initialMeta ?? {}
     room.addMember(this.user)
@@ -187,25 +188,12 @@ export class WsHandler {
 
     const room = this.roomManager.get(this.user.roomName)
     if (!room) return
-    if (replyTo && !room.hasMessage(replyTo)) {
+    const sayMsg = room.postMessage(this.user, payload, replyTo)
+    if (!sayMsg) {
       this.sendError('MESSAGE_ACTION_REJECTED', 'The message you are replying to is unavailable.')
       return
     }
 
-    const sayMsg: SayBroadcast = {
-      type: 'say',
-      id: randomUUID(),
-      userId: this.user.userId,
-      authorId: this.authorId,
-      username: this.user.username,
-      timestamp: new Date().toISOString(),
-      payload,
-      replyTo,
-    }
-    const { type, ...entry } = sayMsg
-    room.pushHistory(entry)
-    room.setTyping(this.user.userId, false)
-    room.broadcastAll(sayMsg)
     if (typeof payload === 'string' || (payload && typeof payload === 'object' &&
         'type' in payload && payload.type === 'chat' && 'text' in payload && typeof payload.text === 'string')) {
       this.push.notify(room.name, sayMsg, this.browserAuthorId, room.studyBrowsers(true))

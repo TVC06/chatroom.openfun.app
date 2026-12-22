@@ -18,6 +18,7 @@ A lightweight, self-hosted WebSocket chatroom service designed to be shared acro
 - **Unread tab badge** — the favicon and page title count new messages while the chat is in the background. Opening a room clears its count.
 - **Recent room badges** — room shortcuts display their own unread counts.
 - **Message actions** — react with an emoji, quote a message in a reply, or delete your own message for everyone in the room.
+- **Photos and videos** — attach a file or paste a photo or screenshot with Ctrl+V. Uploads are limited to 40 MB each and follow the chat's retention period.
 - **Optional room passwords** — set by the first person to create the room
 - **REST API** — list rooms and members over HTTP
 - **Built-in web UI** — functional chat interface served at `/`

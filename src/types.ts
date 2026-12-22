@@ -24,6 +24,13 @@ export interface HistoryEntry {
   receipt?: ReceiptStage
   replyTo?: string
   reactions?: MessageReaction[]
+  attachment?: MessageAttachment
+}
+
+export interface MessageAttachment {
+  id: string
+  mediaType: string
+  bytes: number
 }
 
 export interface MessageReaction {

@@ -365,6 +365,14 @@
     .message-quote span, #composer-reply-content span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
     .quoted-target .msg-bubble { outline: 2px solid var(--accent); }
     #composer-reply { display: flex; align-items: center; gap: 7px; padding: 5px 20px; background: var(--surface); }
+    #attachment-draft { display: flex; align-items: center; gap: 8px; padding: 5px 20px; background: var(--surface); }
+    #attachment-thumbnail { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; }
+    #attachment-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 13px; }
+    #attachment-status { padding: 4px 20px; }
+    .message-media { display: block; min-width: 0; }
+    .message-media img, .message-media video { display: block; max-width: 100%; max-height: 45vh; width: min(320px, 52vw); height: auto; object-fit: contain; border-radius: 6px; }
+    .message-media-download { display: inline-block; font-size: 11px; color: var(--text); margin-top: 3px; }
+    .media-caption { margin-top: 5px; }
 
     .receipt { font-size: 13px; font-weight: 700; line-height: 1; }
     .receipt[data-stage="delivered"], .receipt[data-stage="read"] { letter-spacing: -0.22em; padding-right: 0.22em; }
@@ -655,7 +663,15 @@
         <div id="composer-reply-content"></div>
         <button class="btn btn-ghost" id="cancel-reply" type="button" aria-label="Cancel reply">×</button>
       </div>
+      <div id="attachment-draft" hidden>
+        <img id="attachment-thumbnail" alt="" hidden>
+        <span id="attachment-name"></span>
+        <button class="btn btn-ghost" id="remove-attachment" type="button" aria-label="Remove attachment">×</button>
+      </div>
+      <p class="hint" id="attachment-status" role="status" hidden></p>
       <div class="msg-input-wrap">
+        <input id="attachment-file" type="file" accept="image/jpeg,image/png,image/gif,image/webp,image/avif,video/mp4,video/webm,video/quicktime,.mov,.webm,.mp4" hidden>
+        <button class="btn btn-ghost" id="attach-btn" type="button" aria-label="Attach photo or video" title="Attach photo or video">📎</button>
         <button class="btn btn-ghost" id="emoji-btn" type="button" aria-label="Emoji" aria-expanded="false" aria-controls="emoji-menu">😊</button>
         <div id="emoji-menu" role="group" aria-label="Choose an emoji" hidden></div>
         <textarea id="msg-input" placeholder="Type a message… (Enter to send, Shift+Enter for newline)" rows="1"></textarea>
@@ -719,9 +735,10 @@
   </div>
 </dialog>
 
-<script src="/study.js"></script>
-<script src="/tab-badge.js"></script>
-<script src="/message-actions.js"></script>
+<script src="/client-v2/study.js"></script>
+<script src="/client-v2/tab-badge.js"></script>
+<script src="/client-v2/message-actions.js"></script>
+<script src="/client-v2/attachments.js"></script>
 <script>
   // ── State ──────────────────────────────────────────────────
   let ws = null
@@ -784,10 +801,15 @@
   const signedInName = document.getElementById('signed-in-name')
   const logoutBtn = document.getElementById('logout-btn')
   const settingsDialog = document.getElementById('settings-dialog')
+  const attachBtn = document.getElementById('attach-btn')
+  const attachments = new ChatAttachments({
+    canPaste: () => joined && !settingsDialog.open && !studyPanel.fullscreen.open,
+    busyChanged: (busy) => { sendBtn.disabled = attachBtn.disabled = busy || !joined },
+  })
   const tabBadge = new ChatTabBadge()
   tabBadge.onChange = updateRecentBadges
   const messageActions = new ChatMessageActions({
-    send: sendRoomMessage, displayMessage, focusComposer: () => msgInput.focus(), currentAuthor: () => myAuthorId,
+    send: sendRoomMessage, displayMessage: messageLabel, focusComposer: () => msgInput.focus(), currentAuthor: () => myAuthorId,
   })
   const studyPanel = new StudyPanel((message) => {
     if (!joined || ws?.readyState !== WebSocket.OPEN) return false
@@ -1021,6 +1043,44 @@
     return JSON.stringify(payload) ?? ''
   }
 
+  function messageLabel(entry) {
+    return displayMessage(entry.payload) || (entry.attachment?.mediaType.startsWith('image/') ? 'Photo' : entry.attachment ? 'Video' : '')
+  }
+
+  function renderMedia(attachment, username) {
+    const url = `/api/media/${encodeURIComponent(myRoom)}/${encodeURIComponent(attachment.id)}`
+    const media = document.createElement('div')
+    media.className = 'message-media'
+    if (attachment.mediaType.startsWith('image/')) {
+      const link = document.createElement('a')
+      link.href = url
+      link.target = '_blank'
+      link.rel = 'noopener'
+      const img = document.createElement('img')
+      img.alt = `Photo from ${username}`
+      img.loading = 'lazy'
+      img.decoding = 'async'
+      img.src = url
+      link.append(img)
+      media.append(link)
+    } else {
+      const video = document.createElement('video')
+      video.controls = true
+      video.playsInline = true
+      video.preload = 'metadata'
+      video.setAttribute('aria-label', `Video from ${username}`)
+      video.src = url
+      const download = document.createElement('a')
+      download.className = 'message-media-download'
+      download.textContent = 'Open video'
+      download.href = url
+      download.target = '_blank'
+      download.rel = 'noopener'
+      media.append(video, download)
+    }
+    return media
+  }
+
   function appendMsg(entry, container = chatMessages) {
     const { id, userId, authorId, username, payload, timestamp: ts, receipt } = entry
     const isOwn = isOwnMessage({ userId, authorId })
@@ -1048,7 +1108,15 @@
 
     const bubble = document.createElement('div')
     bubble.className = 'msg-bubble'
-    bubble.textContent = text
+    if (entry.attachment) {
+      bubble.append(renderMedia(entry.attachment, username))
+      if (text) {
+        const caption = document.createElement('div')
+        caption.className = 'media-caption'
+        caption.textContent = text
+        bubble.append(caption)
+      }
+    } else bubble.textContent = text
 
     wrapper.appendChild(meta)
     wrapper.appendChild(bubble)
@@ -1234,7 +1302,7 @@
         return
       }
       hdrMeta.textContent = 'Disconnected. Reconnecting…'
-      sendBtn.disabled = msgInput.disabled = clearBtn.disabled = emojiBtn.disabled = true
+      sendBtn.disabled = attachBtn.disabled = msgInput.disabled = clearBtn.disabled = emojiBtn.disabled = true
       toggleEmoji(false)
       reconnectTimer = setTimeout(() => connect(room, password), retryDelay)
       retryDelay = Math.min(retryDelay * 2, 30000)
@@ -1262,7 +1330,8 @@
         roomNotifications = msg.notifications
         renderNotifications()
         resetHistory()
-        sendBtn.disabled = msgInput.disabled = clearBtn.disabled = emojiBtn.disabled = false
+        msgInput.disabled = clearBtn.disabled = emojiBtn.disabled = false
+        sendBtn.disabled = attachBtn.disabled = attachments.busy
 
         // Populate member map
         members = {}
@@ -1312,7 +1381,7 @@
         tabBadge.receive(myRoom, msg.id, isOwnMessage(msg) || isViewingRoom(myRoom) || studyPanel.dnd)
         const stickToBottom = nearBottom()
         appendMsg(msg)
-        studyPanel.addPreview(msg, displayMessage(msg.payload), isOwnMessage(msg))
+        studyPanel.addPreview(msg, messageLabel(msg), isOwnMessage(msg))
         rememberLatest(msg)
         if (stickToBottom || msg.userId === myUserId) scrollBottom()
         acknowledgeDelivery()
@@ -1412,6 +1481,7 @@
   }
 
   function switchToJoin() {
+    attachments.reset()
     studyPanel.sync(null)
     chatScreen.style.display = 'none'
     joinScreen.hidden = !account
@@ -1638,12 +1708,17 @@
     noteTyping()
   })
 
-  function submitMessage() {
+  async function submitMessage() {
     const text = msgInput.value.trim()
-    if (text && send(text, messageActions.replyTo)) {
-      msgInput.value = ''
-      msgInput.style.height = ''
-      messageActions.cancelReply()
+    const replyTo = messageActions.replyTo
+    if (!joined || attachments.busy) return
+    const sent = attachments.file ? await attachments.send(myRoom, myUserId, text, replyTo) : text && send(text, replyTo)
+    if (sent) {
+      if (msgInput.value.trim() === text) {
+        msgInput.value = ''
+        msgInput.style.height = ''
+      }
+      if (messageActions.replyTo === replyTo) messageActions.cancelReply()
       stopTyping()
     }
   }

@@ -2,13 +2,12 @@ import http from 'http'
 import { WebSocketServer, WebSocket } from 'ws'
 import { config } from '../config.js'
 import { WsHandler } from './WsHandler.js'
-import { RoomPush } from '../push/RoomPush.js'
+import type { RoomPush } from '../push/RoomPush.js'
 import { AuthStore, isSameOrigin } from '../auth/AuthStore.js'
 import { RoomManager } from '../room/RoomManager.js'
 
-export function createWsServer(server: http.Server, auth: AuthStore): WebSocketServer {
+export function createWsServer(server: http.Server, auth: AuthStore, push: RoomPush): WebSocketServer {
   const wss = new WebSocketServer({ noServer: true })
-  const push = new RoomPush()
   const studyTimers = RoomManager.getInstance().startStudyTimers((room, phase, recipients) => push.notifyStudy(room, phase, recipients))
   const sessions = new Map<WebSocket, string>()
   const alive = new Set<WebSocket>()
